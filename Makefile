@@ -32,16 +32,33 @@ help: ## 显示所有可用目标
 
 # ─── Development ──────────────────────────────────────────────────
 
+DEV_LAN_IP := $(shell ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($$i=="src") {print $$(i+1); exit}}')
+DEV_LAN_IP := $(if $(DEV_LAN_IP),$(DEV_LAN_IP),$(shell ip -4 -o addr show scope global 2>/dev/null | awk '{split($$4,a,"/"); print a[1]; exit}'))
+
+# 若 firewalld 正在运行且未放行开发端口，给出明确的放行命令。
+DEV_FIREWALL_HINT = \
+	if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then \
+		missing=""; \
+		for p in 5173 8080; do \
+			firewall-cmd --query-port="$$p/tcp" >/dev/null 2>&1 || missing="$$missing $$p/tcp"; \
+		done; \
+		if [ -n "$$missing" ]; then \
+			echo "⚠️  firewalld 未放行开发端口:$$missing"; \
+			echo "    临时放行: sudo firewall-cmd --add-port=5173/tcp --add-port=8080/tcp"; \
+			echo "    永久放行: sudo firewall-cmd --permanent --add-port=5173/tcp --add-port=8080/tcp && sudo firewall-cmd --reload"; \
+		fi; \
+	fi
+
 dev: ## 并行启动 backend + frontend（Ctrl+C 同时停止，自动清理子进程）
 	@echo "→ 清理残留进程..."
 	@-fuser -k 8080/tcp 2>/dev/null || true
 	@-fuser -k 5173/tcp 2>/dev/null || true
 	@sleep 0.5
 	@mkdir -p .dev
-	@LAN_IP=$$(hostname -I 2>/dev/null | awk '{print $$1}'); \
-	echo "→ Backend  http://$${LAN_IP:-localhost}:8080"; \
-	echo "→ Frontend http://$${LAN_IP:-localhost}:5173"; \
-	trap 'echo "→ 停止子进程..."; kill -TERM -$$BPID -$$FPID 2>/dev/null; wait 2>/dev/null; rm -f .dev/backend.pid .dev/frontend.pid; echo "→ 已停止"' INT TERM EXIT; \
+	@$(DEV_FIREWALL_HINT)
+	@echo "→ Backend  http://$(if $(DEV_LAN_IP),$(DEV_LAN_IP),localhost):8080"
+	@echo "→ Frontend http://$(if $(DEV_LAN_IP),$(DEV_LAN_IP),localhost):5173"
+	@trap 'echo "→ 停止子进程..."; kill -TERM -$$BPID -$$FPID 2>/dev/null; wait 2>/dev/null; rm -f .dev/backend.pid .dev/frontend.pid; echo "→ 已停止"' INT TERM EXIT; \
 		set -m; \
 		(cd backend && NA_ADMIN_DEFAULT_PASSWORD=12345678 NA_DATA_DIR=../data go run ./cmd/server) & BPID=$$!; \
 		echo $$BPID > .dev/backend.pid; \
@@ -52,11 +69,13 @@ dev: ## 并行启动 backend + frontend（Ctrl+C 同时停止，自动清理子�
 		wait
 
 dev-backend: ## 启动后端开发服务器 (:8080)
-	@echo "→ Backend  http://localhost:8080"
+	@$(DEV_FIREWALL_HINT)
+	@echo "→ Backend  http://$(if $(DEV_LAN_IP),$(DEV_LAN_IP),localhost):8080"
 	@cd backend && NA_ADMIN_DEFAULT_PASSWORD=12345678 NA_DATA_DIR=../data go run ./cmd/server
 
 dev-frontend: ## 启动前端开发服务器 (:5173)
-	@echo "→ Frontend http://localhost:5173"
+	@$(DEV_FIREWALL_HINT)
+	@echo "→ Frontend http://$(if $(DEV_LAN_IP),$(DEV_LAN_IP),localhost):5173"
 	@cd frontend && pnpm run dev
 
 dev-cli: ## 编译并运行 CLI（参数通过 ARGS 传递，如 make dev-cli ARGS="task list --family-id xxx"）
