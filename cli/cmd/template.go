@@ -244,7 +244,7 @@ func runTemplateUse(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	// Create task from template (uses low-level API, no timezone conversion).
+	// Create task from template: schedule_data is wall-clock, task timezone is resolved by the SDK.
 	task, err := na.CreateTaskFromTemplate(ctx, template.TemplateCode, params)
 	if err != nil {
 		return fmt.Errorf("创建任务失败: %w", err)
@@ -287,127 +287,6 @@ func promptInput(label, defaultVal string) string {
 		return defaultVal
 	}
 	return strings.TrimSpace(input)
-}
-
-// promptParam guides the user through filling a single template parameter.
-func promptParam(p types.TemplateParameter) interface{} {
-	required := ""
-	if p.Required {
-		required = " (必填)"
-	}
-	fmt.Printf("\n  ▸ %s [%s]%s\n", p.Label, p.Type, required)
-	if p.Description != "" {
-		fmt.Printf("    %s\n", p.Description)
-	}
-	if p.Default != nil {
-		fmt.Printf("    默认: %v\n", p.Default)
-	}
-
-	switch p.Type {
-	case "select":
-		if len(p.Options) > 0 {
-			for i, opt := range p.Options {
-				label := fmt.Sprintf("    %d. %s", i+1, opt.Label)
-				if opt.Value != "" && opt.Value != opt.Label {
-					label += fmt.Sprintf("  (%s)", opt.Value)
-				}
-				fmt.Println(label)
-			}
-			choice := promptInput("  选择", "")
-			if choice == "" {
-				return p.Default
-			}
-			if n, err := strconv.Atoi(choice); err == nil && n >= 1 && n <= len(p.Options) {
-				return p.Options[n-1].Value
-			}
-			for _, opt := range p.Options {
-				if strings.EqualFold(opt.Label, choice) || strings.EqualFold(opt.Value, choice) {
-					return opt.Value
-				}
-			}
-			return choice
-		}
-		fallthrough
-	case "string":
-		prompt := "  输入"
-		if p.Placeholder != "" {
-			prompt += " (" + p.Placeholder + ")"
-		}
-		defStr := ""
-		if p.Default != nil {
-			defStr = fmt.Sprintf("%v", p.Default)
-		}
-		val := promptInput(prompt, defStr)
-		if val == "" {
-			return p.Default
-		}
-		return val
-	case "int":
-		defStr := ""
-		if p.Default != nil {
-			defStr = fmt.Sprintf("%v", p.Default)
-		}
-		val := promptInput("  输入整数", defStr)
-		if val == "" {
-			return p.Default
-		}
-		if n, err := strconv.Atoi(val); err == nil {
-			return n
-		}
-		fmt.Println("  ⚠ 无效整数，使用默认值")
-		return p.Default
-	case "float":
-		defStr := ""
-		if p.Default != nil {
-			defStr = fmt.Sprintf("%v", p.Default)
-		}
-		val := promptInput("  输入数字", defStr)
-		if val == "" {
-			return p.Default
-		}
-		if n, err := strconv.ParseFloat(val, 64); err == nil {
-			return n
-		}
-		fmt.Println("  ⚠ 无效数字，使用默认值")
-		return p.Default
-	case "bool":
-		defStr := ""
-		if p.Default != nil {
-			defStr = fmt.Sprintf("%v", p.Default)
-		}
-		val := promptInput("  输入 (true/false)", defStr)
-		if val == "" {
-			return p.Default
-		}
-		switch strings.ToLower(val) {
-		case "true", "yes", "y", "1":
-			return true
-		case "false", "no", "n", "0":
-			return false
-		}
-		fmt.Println("  ⚠ 无效布尔值，使用默认值")
-		return p.Default
-	case "time":
-		defStr := ""
-		if p.Default != nil {
-			defStr = fmt.Sprintf("%v", p.Default)
-		}
-		val := promptInput("  输入时间 (HH:MM)", defStr)
-		if val == "" {
-			return p.Default
-		}
-		return val
-	default:
-		defStr := ""
-		if p.Default != nil {
-			defStr = fmt.Sprintf("%v", p.Default)
-		}
-		val := promptInput("  输入", defStr)
-		if val == "" {
-			return p.Default
-		}
-		return val
-	}
 }
 
 func init() {

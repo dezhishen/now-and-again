@@ -8,16 +8,26 @@ import (
 	"text/tabwriter"
 )
 
+type formatAction interface {
+	Write(data interface{}) error
+}
+
+type formatActionFunc func(data interface{}) error
+
+func (f formatActionFunc) Write(data interface{}) error { return f(data) }
+
+var formatActions = map[string]formatAction{
+	"json":  formatActionFunc(printJSON),
+	"table": formatActionFunc(printTable),
+}
+
 // Format writes data in the requested format to stdout.
 func Format(format string, data interface{}) error {
-	switch format {
-	case "json":
-		return printJSON(data)
-	case "table":
-		return printTable(data)
-	default:
+	action := formatActions[format]
+	if action == nil {
 		return fmt.Errorf("unsupported format: %s (supported: table, json)", format)
 	}
+	return action.Write(data)
 }
 
 func printJSON(data interface{}) error {

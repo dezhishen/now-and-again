@@ -15,6 +15,7 @@ var (
 	outputFmt  string
 	configFile string
 	actionID   string
+	timezone   string
 
 	na *sdk.NA
 )
@@ -51,6 +52,7 @@ func init() {
 	rootCmd.PersistentFlags().StringVarP(&outputFmt, "output", "o", "text", "output format: text, json, yaml")
 	rootCmd.PersistentFlags().StringVar(&actionID, "action-id", "", "action ID (auto-generated UUID if empty)")
 	rootCmd.PersistentFlags().StringVarP(&configFile, "config", "c", "", "config file path (default: ~/.na.yaml)")
+	rootCmd.PersistentFlags().StringVar(&timezone, "tz", "", "IANA 时区（默认使用本机时区），如 Asia/Shanghai")
 
 	rootCmd.AddCommand(initCmd)
 	rootCmd.AddCommand(dailyCmd)
@@ -80,5 +82,11 @@ func initNA() {
 	}
 	if apiToken != "" {
 		na.SetToken(apiToken)
+	}
+	if timezone != "" {
+		if err := na.SetTimezoneName(timezone); err != nil {
+			fmt.Fprintf(os.Stderr, "invalid --tz: %v\n", err)
+			os.Exit(1)
+		}
 	}
 }

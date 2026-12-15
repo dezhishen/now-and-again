@@ -86,8 +86,8 @@ var apikeyListCmd = &cobra.Command{
 }
 
 var apikeyRevokeCmd = &cobra.Command{
-	Use:   "revoke",
-	Short: "吊销 API Key",
+	Use:     "revoke",
+	Short:   "吊销 API Key",
 	Example: "  na apikey revoke --id abc123",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		keyID, _ := cmd.Flags().GetString("id")

@@ -12,6 +12,7 @@ import (
 	"github.com/dezhishen/now-and-again/cli/internal/action"
 	"github.com/dezhishen/now-and-again/cli/internal/resolver"
 	"github.com/dezhishen/now-and-again/cli/internal/state"
+	"github.com/dezhishen/now-and-again/cli/internal/taskui"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
@@ -272,22 +273,18 @@ var taskInfoCmd = &cobra.Command{
 			status = "⏸️  已禁用"
 		}
 
-		// Build kind-specific info
-		kindLabel := task.Kind
-		switch task.Kind {
-		case "chain":
-			kindLabel = "🔗 任务链"
-		case "inspection":
-			kindLabel = "🔍 巡检"
-		default:
-			kindLabel = "📌 简单"
-		}
+		// Build kind info via registered task-kind UI plugins.
+		kindDisplay := kindLabel(task.Kind)
 
 		durationDisplay := task.Duration
 		if durationDisplay == "" {
 			durationDisplay = "-"
 		}
 
+		tzDisplay := task.Timezone
+		if tzDisplay == "" {
+			tzDisplay = "-"
+		}
 		fmt.Printf(`
 📋 任务详情
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -298,6 +295,7 @@ var taskInfoCmd = &cobra.Command{
   小组:       %s
   地址:       %s
   调度类型:   %s
+  时区:       %s（调度参数为墙上时间）
   完成时长:   %s
   调度参数:
 %s
@@ -309,11 +307,12 @@ var taskInfoCmd = &cobra.Command{
 `,
 			task.Name,
 			task.ID,
-			kindLabel,
+			kindDisplay,
 			status,
 			groupName,
 			locName,
 			task.ScheduleType,
+			tzDisplay,
 			durationDisplay,
 			string(schedData),
 			task.DisplaySummary,
@@ -322,17 +321,27 @@ var taskInfoCmd = &cobra.Command{
 			formatLastTodo(task.LastTodoAt),
 		)
 
-		// Show nested structure for complex tasks
-		if task.Kind == "chain" || task.Kind == "inspection" {
-			printComplexTaskExtra(ctx, task)
+		// Show nested structure when the registered kind plugin supports it.
+		if printer := nestedInfoPrinter(task.Kind); printer != nil {
+			printComplexTaskExtra(ctx, task, printer)
 		}
 
 		return nil
 	},
 }
 
-// printComplexTaskExtra fetches and displays the extra data for chain/inspection tasks.
-func printComplexTaskExtra(ctx context.Context, task *types.Task) {
+func nestedInfoPrinter(kind string) taskui.NestedInfoPrinter {
+	ui := taskui.Get(kind)
+	if ui == nil {
+		return nil
+	}
+	printer, _ := ui.(taskui.NestedInfoPrinter)
+	return printer
+}
+
+// printComplexTaskExtra fetches extra data and delegates nested display to the
+// registered task-kind plugin.
+func printComplexTaskExtra(ctx context.Context, task *types.Task, printer taskui.NestedInfoPrinter) {
 	twe, err := na.GetTaskWithExtra(ctx, task.ID)
 	if err != nil {
 		action.Printf("⚠️  无法获取嵌套详情: %v", err)
@@ -347,103 +356,7 @@ func printComplexTaskExtra(ctx context.Context, task *types.Task) {
 		return
 	}
 
-	switch task.Kind {
-	case "chain":
-		printChainSteps(extraMap)
-	case "inspection":
-		printCheckItems(extraMap)
-	}
-}
-
-// printChainSteps displays chain step details from extra data.
-func printChainSteps(extra map[string]interface{}) {
-	stepsRaw, ok := extra["steps"]
-	if !ok {
-		return
-	}
-	steps, ok := stepsRaw.([]interface{})
-	if !ok || len(steps) == 0 {
-		return
-	}
-
-	fmt.Printf("\n🔗 任务链步骤 (%d):\n", len(steps))
-	fmt.Println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-	for i, s := range steps {
-		step, ok := s.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		name, _ := step["name"].(string)
-		kind, _ := step["kind"].(string)
-		if kind == "" {
-			kind = "simple"
-		}
-		kindIcon := "📌"
-		switch kind {
-		case "inspection":
-			kindIcon = "🔍"
-		case "chain":
-			kindIcon = "🔗"
-		}
-		fmt.Printf("  %d. %s %s  [%s]\n", i+1, kindIcon, name, kind)
-	}
-	fmt.Println()
-}
-
-// printCheckItems displays inspection check items from extra data.
-func printCheckItems(extra map[string]interface{}) {
-	itemsRaw, ok := extra["check_items"]
-	if !ok {
-		return
-	}
-	items, ok := itemsRaw.([]interface{})
-	if !ok || len(items) == 0 {
-		return
-	}
-
-	fmt.Printf("\n🔍 巡检项目 (%d):\n", len(items))
-	fmt.Println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━")
-	for i, ci := range items {
-		item, ok := ci.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		name, _ := item["name"].(string)
-		fmt.Printf("  %d. %s\n", i+1, name)
-
-		branchesRaw, ok := item["branches"]
-		if !ok {
-			continue
-		}
-		branches, ok := branchesRaw.([]interface{})
-		if !ok {
-			continue
-		}
-		for _, b := range branches {
-			branch, ok := b.(map[string]interface{})
-			if !ok {
-				continue
-			}
-			bName, _ := branch["name"].(string)
-			createTodo, _ := branch["create_todo"].(bool)
-			mark := "  "
-			if createTodo {
-				mark = "📋"
-			}
-			fmt.Printf("     %s %s", mark, bName)
-			if createTodo {
-				if bt, ok := branch["branch_task"].(map[string]interface{}); ok {
-					if btTask, ok := bt["task"].(map[string]interface{}); ok {
-						if tname, ok := btTask["name"].(string); ok {
-							fmt.Printf(" → 创建任务: %s", tname)
-						}
-					}
-				}
-			}
-			fmt.Println()
-		}
-	}
-	fmt.Println()
+	printer.PrintInfo(extraMap)
 }
 
 // ─── task update ──────────────────────────────────────────────────
@@ -578,9 +491,13 @@ var taskUpdateCmd = &cobra.Command{
 			updateTask.Duration = d
 			hasUpdate = true
 		}
+		if timezone != "" {
+			updateTask.Timezone = na.TimezoneName()
+			hasUpdate = true
+		}
 
 		if !hasUpdate {
-			return fmt.Errorf("请指定至少一项要更新的属性: --new-name, --schedule, --data, --duration, --group, --location")
+			return fmt.Errorf("请指定至少一项要更新的属性: --new-name, --schedule, --data, --tz, --duration, --group, --location")
 		}
 
 		_, err = na.UpdateTask(ctx, task.ID, &types.UpdateTaskRequest{Task: updateTask})
@@ -833,11 +750,7 @@ var taskChildrenCmd = &cobra.Command{
 
 		if len(children) == 0 {
 			fmt.Printf("\n📭 任务 %q 没有子任务\n", task.Name)
-			if task.Kind == "simple" {
-				fmt.Println("💡 简单任务没有子任务。使用 na task create --kind chain 创建任务链")
-			} else {
-				fmt.Println("💡 子任务在触发待办后才会创建。使用 na task trigger --name \"" + task.Name + "\" 触发")
-			}
+			fmt.Println("💡 复杂任务的子任务会在触发待办后按插件规则创建，可先执行 na task trigger 触发")
 			return nil
 		}
 
@@ -862,14 +775,6 @@ var taskChildrenCmd = &cobra.Command{
 				s = "⏸️"
 			}
 
-			kindIcon := "📌"
-			switch child.Kind {
-			case "chain":
-				kindIcon = "🔗"
-			case "inspection":
-				kindIcon = "🔍"
-			}
-
 			extra := ""
 			if gn, ok := groupMap[child.GroupID]; ok {
 				extra += fmt.Sprintf(" [%s]", gn)
@@ -881,7 +786,7 @@ var taskChildrenCmd = &cobra.Command{
 				extra += fmt.Sprintf("  %s", child.DisplaySummary)
 			}
 
-			fmt.Printf("  %2d. %s %s %-25s %s%s\n", i+1, s, kindIcon, child.Name, child.ScheduleType, extra)
+			fmt.Printf("  %2d. %s %s %-25s %s%s\n", i+1, s, kindIcon(child.Kind), child.Name, child.ScheduleType, extra)
 		}
 		fmt.Println()
 		return nil
@@ -910,21 +815,9 @@ func runTaskCreateInteractive(ctx context.Context, cache *resolver.Cache, actID,
 	action.Printf("✅ 名称: %s", name)
 
 	// ── STEP 2: 任务类型 ─────────────────────────────────────
-	if kind == "" || kind == "simple" {
+	if kind == "" {
 		action.Println("")
-		action.Println("任务类型:")
-		action.Println("  1. 📌 simple     — 简单定时任务")
-		action.Println("  2. 🔍 inspection — 巡检任务 (含检查项+分支+分支任务)")
-		action.Println("  3. 🔗 chain      — 任务链 (多步骤，每步可独立配置)")
-		k := promptAI("选择类型", "1/2/3", "1")
-		switch k {
-		case "2":
-			kind = "inspection"
-		case "3":
-			kind = "chain"
-		default:
-			kind = "simple"
-		}
+		kind = selectKindUI("任务类型:", "选择类型", "  ", "1")
 	}
 	action.Printf("✅ 类型: %s", kindLabel(kind))
 
@@ -945,17 +838,16 @@ func runTaskCreateInteractive(ctx context.Context, cache *resolver.Cache, actID,
 	}
 	action.Printf("✅ 调度: %s", schedule)
 
-	// ── STEP 4: 复杂任务配置 (inspection / chain) ────────────
+	// ── STEP 4: 任务类型专属 extra 配置（由已注册插件驱动） ──
 	var extra interface{}
-	if kind == "inspection" {
-		extra = buildInspectionExtra()
-		if extra == nil {
-			action.Println("⚠️  未配置检查项，将创建空巡检任务")
-		}
-	} else if kind == "chain" {
-		extra = buildChainExtra()
-		if extra == nil {
-			action.Println("⚠️  未配置步骤，将创建空任务链")
+	if ui := taskui.Get(kind); ui != nil {
+		if builder, ok := ui.(taskui.InteractiveExtraBuilder); ok {
+			extra = builder.BuildExtra(promptAI)
+			if extra == nil {
+				if msg := builder.EmptyExtraMessage(); msg != "" {
+					action.Println(msg)
+				}
+			}
 		}
 	}
 
@@ -1045,11 +937,11 @@ func runTaskCreateInteractive(ctx context.Context, cache *resolver.Cache, actID,
 		}
 		fmt.Println("│                                              │")
 
-		// 展示复杂任务嵌套结构
-		if kind == "chain" {
-			printChainSummary(extra)
-		} else if kind == "inspection" {
-			printInspectionSummary(extra)
+		// 展示任务类型专属 extra 摘要（由已注册插件驱动）
+		if ui := taskui.Get(kind); ui != nil {
+			if printer, ok := ui.(taskui.SummaryPrinter); ok {
+				printer.PrintSummary(extra)
+			}
 		}
 
 		fmt.Println("└──────────────────────────────────────────────┘")
@@ -1173,79 +1065,7 @@ func buildScheduleData(choice string) (scheduleType string, data map[string]inte
 	return
 }
 
-// ─── Inspection interactive builder ───────────────────────────────
-//
-// 流程:
-//   1. 逐个询问检查项
-//   2. 每个检查项 → 询问分支名称
-//   3. 每个分支 → 询问是否创建任务 → 任务类型 → 任务调度
-//   4. 如果分支任务是 chain → 递归引导步骤
-//   5. 检查项配置完毕 → 确认进入下一个检查项
-
-func buildInspectionExtra() interface{} {
-	action.Println("")
-	action.Println("🔍 巡检项配置")
-	action.Println("   为每个检查项配置结果分支，不足/异常分支可自动创建任务")
-
-	var items []map[string]interface{}
-	for i := 1; ; i++ {
-		itemName := promptAI(fmt.Sprintf("检查项%d名称", i), "空行结束", "")
-		if itemName == "" {
-			if i == 1 {
-				action.Println("   (跳过，不配置检查项)")
-			}
-			break
-		}
-
-		action.Printf("  📋 检查项: %s", itemName)
-		action.Println("     配置结果分支 (逗号分隔多个结果):")
-
-		branchesStr := promptAI(fmt.Sprintf("    %s的结果选项", itemName), "逗号分隔", "正常,不足")
-		var branches []map[string]interface{}
-		branchNames := strings.Split(branchesStr, ",")
-		for _, bn := range branchNames {
-			bn = strings.TrimSpace(bn)
-			if bn == "" {
-				continue
-			}
-
-			action.Printf("      ── 分支 %q ──", bn)
-			createTodoStr := promptAI(fmt.Sprintf("      %q是否创建任务?", bn), "y/N", "n")
-			createTodo := strings.ToLower(createTodoStr) == "y" || strings.ToLower(createTodoStr) == "yes"
-
-			branch := map[string]interface{}{
-				"name":        bn,
-				"create_todo": createTodo,
-			}
-
-			if createTodo {
-				branch["branch_task"] = buildBranchTask(bn)
-			}
-			branches = append(branches, branch)
-		}
-
-		item := map[string]interface{}{
-			"name":     itemName,
-			"branches": branches,
-		}
-		items = append(items, item)
-
-		todoBranches := 0
-		for _, b := range branches {
-			if b["create_todo"].(bool) {
-				todoBranches++
-			}
-		}
-		action.Printf("  ✅ 检查项 %q: %d个分支, %d个创建任务", itemName, len(branches), todoBranches)
-	}
-	if len(items) == 0 {
-		return nil
-	}
-	action.Printf("✅ 巡检项配置完成: %d 项", len(items))
-	return map[string]interface{}{"check_items": items}
-}
-
-// buildBranchTask 引导配置分支任务 (支持 simple / inspection / chain)
+// buildBranchTask 引导配置分支任务（可用类型来自 taskui 注册表）
 func buildBranchTask(branchName string) map[string]interface{} {
 	action.Println("        📋 分支任务配置:")
 
@@ -1253,20 +1073,12 @@ func buildBranchTask(branchName string) map[string]interface{} {
 	taskName := promptAI("        任务名称", fmt.Sprintf("修复%s", branchName), fmt.Sprintf("处理%s", branchName))
 
 	// 任务类型
-	action.Println("        任务类型:")
-	action.Println("          1. simple     — 简单任务")
-	action.Println("          2. inspection — 巡检任务")
-	action.Println("          3. chain      — 任务链 (多步骤)")
-	taskKind := promptAI("        选择类型", "1/2/3", "1")
-	kind := "simple"
+	kind := selectKindUI("        任务类型:", "        选择类型", "          ", "1")
 	var subExtra interface{}
-	switch taskKind {
-	case "2":
-		kind = "inspection"
-		subExtra = buildInspectionExtraSimple()
-	case "3":
-		kind = "chain"
-		subExtra = buildChainExtraSimple()
+	if ui := taskui.Get(kind); ui != nil {
+		if builder, ok := ui.(taskui.NestedExtraBuilder); ok {
+			subExtra = builder.BuildNestedExtra(promptAI)
+		}
 	}
 
 	// 调度
@@ -1286,6 +1098,26 @@ func buildBranchTask(branchName string) map[string]interface{} {
 		result["extra"] = subExtra
 	}
 	return result
+}
+
+// selectKindUI renders registered task kinds and returns the selected kind.
+func selectKindUI(title, promptLabel, indent, defaultChoice string) string {
+	options := taskui.All()
+	if len(options) == 0 {
+		return ""
+	}
+	if title != "" {
+		action.Println(title)
+	}
+	for i, opt := range options {
+		action.Printf("%s%d. %s", indent, i+1, opt.MenuLabel())
+	}
+	choice := promptAI(promptLabel, fmt.Sprintf("1-%d", len(options)), defaultChoice)
+	idx, err := strconv.Atoi(strings.TrimSpace(choice))
+	if err != nil || idx < 1 || idx > len(options) {
+		idx = 1
+	}
+	return options[idx-1].Kind()
 }
 
 // buildSimpleSchedule 引导配置简单调度（用于分支任务/链步骤）
@@ -1315,256 +1147,20 @@ func buildSimpleSchedule() (string, map[string]interface{}) {
 	}
 }
 
-// ─── Chain interactive builder ────────────────────────────────────
-//
-// 流程:
-//   1. 逐个询问步骤
-//   2. 每个步骤 → 询问类型 (simple/inspection/chain)
-//   3. 基于类型引导配置:
-//      simple   → 调度
-//      inspection → 检查项 + 分支任务
-//      chain    → 递归子步骤 (最多1层)
-//   4. 确认当前步骤 → 进入下一个步骤
-//   5. 所有步骤配置完毕 → 返回
-
-func buildChainExtra() interface{} {
-	action.Println("")
-	action.Println("🔗 任务链步骤配置")
-	action.Println("   每步可独立设置类型和调度，链式执行")
-
-	var steps []map[string]interface{}
-	for i := 1; ; i++ {
-		action.Println("")
-		stepName := promptAI(fmt.Sprintf("步骤%d名称", i), "空行结束", "")
-		if stepName == "" {
-			if i == 1 {
-				action.Println("   (跳过，不配置步骤)")
-			}
-			break
-		}
-
-		// 简化交互: 用编号选择类型
-		action.Println("  步骤类型:")
-		action.Println("    1. 📌 simple     — 简单任务")
-		action.Println("    2. 🔍 inspection — 巡检任务")
-		action.Println("    3. 🔗 chain      — 子任务链")
-		kindChoice := promptAI("  选择类型", "1/2/3", "1")
-
-		var stepKind string
-		var stepExtra interface{}
-		switch kindChoice {
-		case "2":
-			stepKind = "inspection"
-			stepExtra = buildInspectionExtraSimple()
-		case "3":
-			stepKind = "chain"
-			stepExtra = buildChainExtraSimple()
-		default:
-			stepKind = "simple"
-		}
-
-		// 步骤调度
-		schedule, schedData := buildSimpleSchedule()
-
-		step := map[string]interface{}{
-			"name":          stepName,
-			"kind":          stepKind,
-			"schedule_type": schedule,
-			"schedule_data": schedData,
-		}
-		if stepExtra != nil {
-			step["extra"] = stepExtra
-		}
-
-		steps = append(steps, step)
-		action.Printf("  ✅ 步骤%d: %s %s (%s)", i, kindIcon(stepKind), stepName, schedule)
-	}
-	if len(steps) == 0 {
-		return nil
-	}
-	action.Printf("✅ 任务链配置完成: %d 步", len(steps))
-	return map[string]interface{}{"steps": steps}
-}
-
-// buildInspectionExtraSimple 简化版巡检配置（链步骤内使用）
-func buildInspectionExtraSimple() interface{} {
-	action.Println("    🔍 子巡检项配置:")
-	var items []map[string]interface{}
-	for i := 1; i <= 5; i++ {
-		itemName := promptAI(fmt.Sprintf("    检查项%d名称", i), "空行跳过", "")
-		if itemName == "" {
-			break
-		}
-
-		branchesStr := promptAI(fmt.Sprintf("    %q的结果选项", itemName), "逗号分隔", "合格,不合格")
-		var branches []map[string]interface{}
-		for _, bn := range strings.Split(branchesStr, ",") {
-			bn = strings.TrimSpace(bn)
-			if bn == "" {
-				continue
-			}
-			createTodoStr := promptAI(fmt.Sprintf("    %q是否创建任务?", bn), "y/N", "n")
-			createTodo := strings.ToLower(createTodoStr) == "y" || strings.ToLower(createTodoStr) == "yes"
-
-			branch := map[string]interface{}{
-				"name":        bn,
-				"create_todo": createTodo,
-			}
-			if createTodo {
-				branch["branch_task"] = buildBranchTask(bn)
-			}
-			branches = append(branches, branch)
-		}
-		items = append(items, map[string]interface{}{
-			"name":     itemName,
-			"branches": branches,
-		})
-	}
-	if len(items) == 0 {
-		return nil
-	}
-	return map[string]interface{}{"check_items": items}
-}
-
-// buildChainExtraSimple 简化版任务链配置（分支任务内使用）
-func buildChainExtraSimple() interface{} {
-	action.Println("    🔗 子任务链步骤:")
-	var steps []map[string]interface{}
-	for i := 1; i <= 10; i++ {
-		stepName := promptAI(fmt.Sprintf("    子步骤%d名称", i), "空行结束", "")
-		if stepName == "" {
-			break
-		}
-		kindChoice := promptAI("    类型", "1=simple 2=inspection 3=chain", "1")
-		var stepKind string
-		switch kindChoice {
-		case "2":
-			stepKind = "inspection"
-		case "3":
-			stepKind = "chain"
-		default:
-			stepKind = "simple"
-		}
-		steps = append(steps, map[string]interface{}{
-			"name": stepName,
-			"kind": stepKind,
-		})
-	}
-	if len(steps) == 0 {
-		return nil
-	}
-	return map[string]interface{}{"steps": steps}
-}
-
-// ─── Summary printers (for confirm step) ──────────────────────────
-
-func printChainSummary(extra interface{}) {
-	if extra == nil {
-		return
-	}
-	em, ok := extra.(map[string]interface{})
-	if !ok {
-		return
-	}
-	stepsRaw, ok := em["steps"]
-	if !ok {
-		return
-	}
-	steps, ok := stepsRaw.([]interface{})
-	if !ok || len(steps) == 0 {
-		return
-	}
-	fmt.Printf("│  步骤 (%d):                                     │\n", len(steps))
-	for i, s := range steps {
-		step, ok := s.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		sn, _ := step["name"].(string)
-		sk, _ := step["kind"].(string)
-		if sk == "" {
-			sk = "simple"
-		}
-		st, _ := step["schedule_type"].(string)
-		fmt.Printf("│    %d. %s %-31s │\n", i+1, kindIcon(sk), truncateStr(sn, 28))
-		if st != "" {
-			fmt.Printf("│       调度: %-33s │\n", truncateStr(st, 33))
-		}
-	}
-}
-
-func printInspectionSummary(extra interface{}) {
-	if extra == nil {
-		return
-	}
-	em, ok := extra.(map[string]interface{})
-	if !ok {
-		return
-	}
-	itemsRaw, ok := em["check_items"]
-	if !ok {
-		return
-	}
-	items, ok := itemsRaw.([]interface{})
-	if !ok || len(items) == 0 {
-		return
-	}
-	fmt.Printf("│  检查项 (%d):                                    │\n", len(items))
-	for _, ci := range items {
-		item, ok := ci.(map[string]interface{})
-		if !ok {
-			continue
-		}
-		in, _ := item["name"].(string)
-		fmt.Printf("│    📋 %-37s │\n", truncateStr(in, 37))
-		branches, _ := item["branches"].([]interface{})
-		for _, b := range branches {
-			br, ok := b.(map[string]interface{})
-			if !ok {
-				continue
-			}
-			bn, _ := br["name"].(string)
-			ct, _ := br["create_todo"].(bool)
-			if ct {
-				bt, _ := br["branch_task"].(map[string]interface{})
-				tn := ""
-				if btt, ok := bt["task"].(map[string]interface{}); ok {
-					tn, _ = btt["name"].(string)
-				}
-				if tn != "" {
-					fmt.Printf("│      %s → 📋 %-31s │\n", truncateStr(bn, 6), truncateStr(tn, 31))
-				} else {
-					fmt.Printf("│      %s → 📋 (创建任务)%-22s │\n", truncateStr(bn, 6), "")
-				}
-			} else {
-				fmt.Printf("│      %s (无任务)%-29s │\n", truncateStr(bn, 8), "")
-			}
-		}
-	}
-}
-
 // ─── Label / icon helpers ─────────────────────────────────────────
 
 func kindLabel(kind string) string {
-	switch kind {
-	case "chain":
-		return "🔗 任务链 (chain)"
-	case "inspection":
-		return "🔍 巡检 (inspection)"
-	default:
-		return "📌 简单 (simple)"
+	if ui := taskui.Get(kind); ui != nil {
+		return ui.Label()
 	}
+	return kind
 }
 
 func kindIcon(kind string) string {
-	switch kind {
-	case "chain":
-		return "🔗"
-	case "inspection":
-		return "🔍"
-	default:
-		return "📌"
+	if ui := taskui.Get(kind); ui != nil {
+		return ui.Icon()
 	}
+	return "📌"
 }
 
 func truncateStr(s string, maxLen int) string {
@@ -1607,7 +1203,7 @@ func init() {
 	taskCreateCmd.Flags().String("location", "", "分配地址名称")
 	taskCreateCmd.Flags().String("location-id", "", "分配地址ID（精确UUID，跳过名称解析）")
 	taskCreateCmd.Flags().String("duration", "", "完成时长，如 2h, 30m, 1h30m（可选）")
-	taskCreateCmd.Flags().String("kind", "simple", "任务类型: simple|inspection|chain")
+	taskCreateCmd.Flags().String("kind", "", "任务类型（由注册的 CLI 插件提供，空值进入引导选择）")
 	taskCreateCmd.Flags().String("extra", "", "额外数据 JSON（链步骤/巡检项，快速模式使用）")
 	taskCreateCmd.Flags().BoolP("yes", "y", false, "跳过确认提示（引导模式）")
 
