@@ -21,13 +21,17 @@ var (
 
 // Init initializes the singleton Engine. Safe to call multiple times;
 // subsequent calls are no-ops. Must be called before Get.
+// The scheduler always runs in UTC: all instants are resolved by the caller
+// using each task's explicit IANA timezone, so the server's local timezone
+// must never affect scheduling.
 func Init(opts ...gocron.SchedulerOption) error {
 	initMu.Lock()
 	defer initMu.Unlock()
 	if instance != nil {
 		return nil
 	}
-	gs, err := gocron.NewScheduler(opts...)
+	allOpts := append([]gocron.SchedulerOption{gocron.WithLocation(time.UTC)}, opts...)
+	gs, err := gocron.NewScheduler(allOpts...)
 	if err != nil {
 		return fmt.Errorf("engine: create gocron: %w", err)
 	}

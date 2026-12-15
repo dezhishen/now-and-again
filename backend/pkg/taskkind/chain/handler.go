@@ -13,11 +13,13 @@ import (
 
 type handler struct{}
 
+const kindChain = "chain"
+
 func init() {
 	taskkind.Register(&handler{})
 }
 
-func (handler) Kind() string { return "chain" }
+func (handler) Kind() string { return kindChain }
 
 // ─── Input ────────────────────────────────────────────────────────
 
@@ -85,7 +87,7 @@ func (h *handler) SaveExtra(storage taskkind.TaskStorage, root *model.TaskModel,
 			ScheduleData: `{"time":"09:00"}`,
 			Enabled:      true,
 			Kind:         kind,
-			OwnerKind:    "chain",
+			OwnerKind:    kindChain,
 			CreatedBy:    root.CreatedBy,
 		}
 		if i > 0 {
@@ -112,7 +114,7 @@ func (h *handler) SaveExtra(storage taskkind.TaskStorage, root *model.TaskModel,
 
 	// Ensure root task dispatches to this handler on todo completion.
 	if taskkind.IsDefaultKind(root.OwnerKind) {
-		root.OwnerKind = "chain"
+		root.OwnerKind = kindChain
 		_ = storage.UpdateTaskFields(root)
 	}
 

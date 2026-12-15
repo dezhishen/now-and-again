@@ -15,6 +15,7 @@ import (
 	"github.com/dezhishen/now-and-again/backend/pkg/logger"
 	"github.com/dezhishen/now-and-again/backend/pkg/model"
 	"github.com/dezhishen/now-and-again/backend/pkg/tasktemplate"
+	"github.com/dezhishen/now-and-again/backend/pkg/timeutil"
 )
 
 // Provider fetches templates from remote HTTP(S) URLs and syncs them into the DB.
@@ -50,7 +51,27 @@ func (p *Provider) SyncStatus() string {
 	return p.syncStatus
 }
 
-func (p *Provider) Sync(ctx context.Context, storage tasktemplate.TemplateStorage) error {
+func (p *Provider) setSyncStatus(status string) {
+	p.mu.Lock()
+	p.syncStatus = status
+	p.mu.Unlock()
+}
+
+func (p *Provider) finishSync(err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err != nil {
+		p.syncStatus = "error"
+		return
+	}
+	p.syncStatus = "idle"
+	p.lastSync = timeutil.Now()
+}
+
+func (p *Provider) Sync(ctx context.Context, storage tasktemplate.TemplateStorage) (retErr error) {
+	p.setSyncStatus("syncing")
+	defer func() { p.finishSync(retErr) }()
+
 	subs, err := storage.ListSubscriptions("http")
 	if err != nil {
 		return fmt.Errorf("http: read subscriptions: %w", err)
@@ -59,90 +80,55 @@ func (p *Provider) Sync(ctx context.Context, storage tasktemplate.TemplateStorag
 		return nil
 	}
 
-	p.mu.Lock()
-	p.syncStatus = "syncing"
-	p.mu.Unlock()
-
-	var syncErr error
-	defer func() {
-		p.mu.Lock()
-		if syncErr != nil {
-			p.syncStatus = "error"
-		} else {
-			p.syncStatus = "idle"
-			p.lastSync = time.Now()
-		}
-		p.mu.Unlock()
-	}()
-
+	// Phase 1: fetch + parse everything outside the DB transaction so no
+	// database lock is held while doing network I/O. Any failure aborts the
+	// whole sync without touching existing data.
 	seen := make(map[string]bool)
-	hadFailure := false
-
+	var models []*model.TaskTemplateModel
 	for _, sub := range subs {
 		logger.Infof("[http] syncing subscription %q from %s", sub.Name, sub.URL)
 		data, err := fetchURL(ctx, sub.URL)
 		if err != nil {
-			logger.Warnf("[http] fetch %s failed: %v (keeping existing data)", sub.URL, err)
-			hadFailure = true
-			continue
+			return fmt.Errorf("http: fetch %s: %w", sub.URL, err)
 		}
-
 		doc, err := parseYAMLDocument(data)
 		if err != nil {
-			logger.Warnf("[http] parse %s failed: %v (skipping)", sub.URL, err)
-			hadFailure = true
-			continue
+			return fmt.Errorf("http: parse %s: %w", sub.URL, err)
 		}
-
 		for _, t := range doc.Templates {
-			m := yamlEntryToModel("http", &t, sub.URL)
-			if err := storage.UpsertTemplate(m); err != nil {
-				logger.Warnf("[http] upsert %s from %s failed: %v", t.Code, sub.URL, err)
-				continue
-			}
+			models = append(models, yamlEntryToModel("http", &t, sub.URL))
 			seen[t.Code] = true
 		}
-		logger.Infof("[http] subscription %q synced successfully (%d templates)", sub.Name, len(doc.Templates))
+		logger.Infof("[http] subscription %q fetched (%d templates)", sub.Name, len(doc.Templates))
 	}
 
-	// Only remove stale templates when ALL subscriptions succeeded.
-	// A single fetch failure means we keep existing data.
-	if hadFailure {
-		logger.Warnf("[http] one or more subscriptions failed, keeping existing template data")
-		return nil
-	}
-
-	// Remove templates that are no longer in any subscription.
-	existing, err := storage.FindByProvider("http")
-	if err != nil {
-		syncErr = fmt.Errorf("http: list existing: %w", err)
-		return syncErr
-	}
-	for _, e := range existing {
-		if !seen[e.TemplateCode] {
-			if err := storage.DeleteTemplate("http", e.TemplateCode); err != nil {
-				syncErr = fmt.Errorf("http: delete stale %s: %w", e.TemplateCode, err)
-				return syncErr
+	// Phase 2: apply all upserts and stale deletions atomically.
+	return storage.Tx(func(tx tasktemplate.TemplateStorage) error {
+		existing, err := tx.FindByProvider("http")
+		if err != nil {
+			return fmt.Errorf("http: list existing: %w", err)
+		}
+		for _, m := range models {
+			if err := tx.UpsertTemplate(m); err != nil {
+				return fmt.Errorf("http: upsert template %s: %w", m.TemplateCode, err)
 			}
 		}
-	}
-
-	return nil
+		for _, e := range existing {
+			if !seen[e.TemplateCode] {
+				if err := tx.DeleteTemplate("http", e.TemplateCode); err != nil {
+					return fmt.Errorf("http: delete stale %s: %w", e.TemplateCode, err)
+				}
+			}
+		}
+		return nil
+	})
 }
 
 // SyncOne fetches templates from a single subscription URL and upserts them.
 // Unlike Sync, it does not delete stale templates — it only adds/updates.
-func (p *Provider) SyncOne(ctx context.Context, storage tasktemplate.TemplateStorage, subscriptionURL string) error {
-	p.mu.Lock()
-	p.syncStatus = "syncing"
-	p.mu.Unlock()
-
-	defer func() {
-		p.mu.Lock()
-		p.syncStatus = "idle"
-		p.lastSync = time.Now()
-		p.mu.Unlock()
-	}()
+func (p *Provider) SyncOne(ctx context.Context, storage tasktemplate.TemplateStorage, subscriptionURL string) (retErr error) {
+	p.setSyncStatus("syncing")
+	defer func() { p.finishSync(retErr) }()
 
 	logger.Infof("[http] syncing single subscription from %s", subscriptionURL)
 	data, err := fetchURL(ctx, subscriptionURL)
@@ -155,13 +141,22 @@ func (p *Provider) SyncOne(ctx context.Context, storage tasktemplate.TemplateSto
 		return fmt.Errorf("http: parse %s: %w", subscriptionURL, err)
 	}
 
+	models := make([]*model.TaskTemplateModel, 0, len(doc.Templates))
 	for _, t := range doc.Templates {
-		m := yamlEntryToModel("http", &t, subscriptionURL)
-		if err := storage.UpsertTemplate(m); err != nil {
-			logger.Warnf("[http] upsert %s from %s failed: %v", t.Code, subscriptionURL, err)
-			continue
-		}
+		models = append(models, yamlEntryToModel("http", &t, subscriptionURL))
 	}
+
+	if err := storage.Tx(func(tx tasktemplate.TemplateStorage) error {
+		for _, m := range models {
+			if err := tx.UpsertTemplate(m); err != nil {
+				return fmt.Errorf("http: upsert template %s: %w", m.TemplateCode, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
 	logger.Infof("[http] single subscription synced successfully (%d templates)", len(doc.Templates))
 	return nil
 }

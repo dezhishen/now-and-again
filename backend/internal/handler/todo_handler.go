@@ -12,10 +12,14 @@ type TodoHandlers struct {
 }
 
 func (h *TodoHandlers) ListTodos(c *gin.Context) {
-	familyID := familyID(c)
+	familyID, err := uuid.Parse(familyID(c))
+	if err != nil {
+		badRequest(c, "invalid family_id")
+		return
+	}
 	status := c.Query("status")
 	groupID := c.Query("group_id")
-	todos, err := h.Svc.ListTodos(userCtx(c), uuid.MustParse(familyID), groupID, status)
+	todos, err := h.Svc.ListTodos(userCtx(c), familyID, groupID, status)
 	if err != nil {
 		serverError(c, err)
 		return

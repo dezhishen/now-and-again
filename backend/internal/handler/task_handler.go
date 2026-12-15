@@ -2,13 +2,30 @@ package handler
 
 import (
 	"github.com/dezhishen/now-and-again/backend/pkg/contracts"
+	"github.com/dezhishen/now-and-again/backend/pkg/todopolicy"
 	"github.com/dezhishen/now-and-again/backend/pkg/types"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+
+	// Ensure built-in strategies are registered whenever handlers are used.
+	_ "github.com/dezhishen/now-and-again/backend/pkg/todopolicy/builtin"
 )
 
 type TaskHandlers struct {
 	Svc contracts.TaskContract
+}
+
+// ListPreviousTodoStrategies exposes all strategies registered via init().
+func (h *TaskHandlers) ListPreviousTodoStrategies(c *gin.Context) {
+	strategies := todopolicy.All()
+	result := make([]gin.H, 0, len(strategies))
+	for _, s := range strategies {
+		result = append(result, gin.H{
+			"name":        s.Name(),
+			"description": s.Description(),
+		})
+	}
+	ok(c, result)
 }
 
 func (h *TaskHandlers) Create(c *gin.Context) {

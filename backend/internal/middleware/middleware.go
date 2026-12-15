@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dezhishen/now-and-again/backend/pkg/scopes"
+	"github.com/dezhishen/now-and-again/backend/pkg/timeutil"
 	"github.com/dezhishen/now-and-again/backend/pkg/types"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -23,10 +23,24 @@ func CORS() gin.HandlerFunc {
 			c.Header("Access-Control-Allow-Credentials", "true")
 		}
 		c.Header("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type,Authorization,X-API-Key,X-Family-Id")
+		c.Header("Access-Control-Allow-Headers", "Content-Type,Authorization,X-API-Key,X-Family-Id,X-Timezone")
 		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
 			return
+		}
+		c.Next()
+	}
+}
+
+// RequestTimezone reads the client's current IANA timezone from the X-Timezone
+// header (request-scoped context only). Invalid values are ignored so existing
+// business semantics are never changed by a bad header.
+func RequestTimezone() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if tz := strings.TrimSpace(c.GetHeader("X-Timezone")); tz != "" {
+			if err := timeutil.ValidateTimezone(tz); err == nil {
+				c.Set("request_timezone", tz)
+			}
 		}
 		c.Next()
 	}
@@ -84,7 +98,7 @@ func JWTAuth(secret string, apiKeyValidator ApiKeyValidator) gin.HandlerFunc {
 				return
 			}
 			c.Set("user_id", userID)
-			c.Set("auth_method", "jwt")
+			c.Set("auth_method", authMethodJWT)
 			c.Next()
 			return
 		}
@@ -101,7 +115,7 @@ func JWTAuth(secret string, apiKeyValidator ApiKeyValidator) gin.HandlerFunc {
 			userID, scopes, err := apiKeyValidator.ValidateApiKey(apiKey)
 			if err == nil && userID != "" {
 				c.Set("user_id", userID)
-				c.Set("auth_method", "api_key")
+				c.Set("auth_method", authMethodAPIKey)
 				c.Set("api_key_scopes", scopes)
 				c.Next()
 				return
@@ -118,20 +132,10 @@ func JWTAuth(secret string, apiKeyValidator ApiKeyValidator) gin.HandlerFunc {
 func ScopeGuard() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authMethod, _ := c.Get("auth_method")
-		if authMethod != "api_key" {
-			c.Next()
-			return
-		}
-		required := scopes.RouteScope(c.Request.Method, c.FullPath())
-		if required == "" {
-			// No scope defined for this route — allow (public routes are not in auth group)
-			c.Next()
-			return
-		}
-		granted, _ := c.Get("api_key_scopes")
-		grantedList, _ := granted.([]string)
-		if !scopes.Has(grantedList, required) {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "insufficient scope, need: " + required})
+		method, _ := authMethod.(string)
+		action := authMethodActionFor(method)
+		if status, message := action.ScopeGuard(c); status != 0 {
+			c.AbortWithStatusJSON(status, gin.H{"error": message})
 			return
 		}
 		c.Next()
@@ -187,18 +191,11 @@ func AdminGuard(av AdminValidator) gin.HandlerFunc {
 		}
 
 		authMethod, _ := c.Get("auth_method")
-		if authMethod == "api_key" {
-			granted, _ := c.Get("api_key_scopes")
-			grantedList, _ := granted.([]string)
-			if !scopes.Has(grantedList, scopes.AdminRead) {
-				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "admin scope required"})
-				return
-			}
-		} else {
-			if av == nil || !av.IsAdmin(userID) {
-				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "admin role required"})
-				return
-			}
+		method, _ := authMethod.(string)
+		action := authMethodActionFor(method)
+		if status, message := action.AdminGuard(c, av, userID); status != 0 {
+			c.AbortWithStatusJSON(status, gin.H{"error": message})
+			return
 		}
 		c.Next()
 	}
@@ -217,18 +214,11 @@ func OwnerGuard(fv FamilyValidator) gin.HandlerFunc {
 		}
 
 		authMethod, _ := c.Get("auth_method")
-		if authMethod == "api_key" {
-			granted, _ := c.Get("api_key_scopes")
-			grantedList, _ := granted.([]string)
-			if !scopes.Has(grantedList, scopes.FamilyAdmin) {
-				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "family admin scope required"})
-				return
-			}
-		} else {
-			if err := fv.IsOwner(userID, familyID); err != nil {
-				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": "family owner required"})
-				return
-			}
+		method, _ := authMethod.(string)
+		action := authMethodActionFor(method)
+		if status, message := action.OwnerGuard(c, fv, userID, familyID); status != 0 {
+			c.AbortWithStatusJSON(status, gin.H{"error": message})
+			return
 		}
 		c.Next()
 	}

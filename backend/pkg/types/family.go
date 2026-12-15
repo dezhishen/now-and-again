@@ -9,6 +9,7 @@ type Family struct {
 	Name         string    `json:"name"`
 	InviteCode   string    `json:"invite_code"`
 	CreatedBy    string    `json:"created_by"`
+	Timezone     string    `json:"timezone"`
 	Archived     bool      `json:"archived"`
 	CoverImageID *string   `json:"cover_image_id,omitempty"`
 	ThumbnailURL string    `json:"thumbnail_url,omitempty"`
@@ -17,7 +18,8 @@ type Family struct {
 }
 
 type CreateFamilyRequest struct {
-	Name string `json:"name" binding:"required,max=128"`
+	Name     string `json:"name" binding:"required,max=128"`
+	Timezone string `json:"timezone,omitempty" binding:"max=64"`
 }
 
 type JoinFamilyRequest struct {
@@ -25,7 +27,8 @@ type JoinFamilyRequest struct {
 }
 
 type UpdateFamilyRequest struct {
-	Name string `json:"name" binding:"required,max=128"`
+	Name     string `json:"name,omitempty" binding:"max=128"`
+	Timezone string `json:"timezone,omitempty" binding:"max=64"`
 }
 
 type FamilyMember struct {

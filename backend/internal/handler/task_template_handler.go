@@ -199,7 +199,7 @@ func (h *TaskTemplateHandlers) AdminUpdateSubscription(c *gin.Context) {
 		validationError(c, err)
 		return
 	}
-	sub, err := h.Svc.UpdateSubscription(userCtx(c), id, req)
+	sub, err := h.Svc.UpdateSubscription(userCtx(c), nil, id, req)
 	if err != nil {
 		serverError(c, err)
 		return
@@ -210,7 +210,7 @@ func (h *TaskTemplateHandlers) AdminUpdateSubscription(c *gin.Context) {
 // AdminDeleteSubscription deletes a system-level subscription.
 func (h *TaskTemplateHandlers) AdminDeleteSubscription(c *gin.Context) {
 	id := c.Param("id")
-	if err := h.Svc.DeleteSubscription(userCtx(c), id); err != nil {
+	if err := h.Svc.DeleteSubscription(userCtx(c), nil, id); err != nil {
 		serverError(c, err)
 		return
 	}
@@ -254,13 +254,18 @@ func (h *TaskTemplateHandlers) FamilyCreateSubscription(c *gin.Context) {
 
 // FamilyUpdateSubscription updates a family-level subscription.
 func (h *TaskTemplateHandlers) FamilyUpdateSubscription(c *gin.Context) {
+	fid, err := uuid.Parse(familyID(c))
+	if err != nil {
+		badRequest(c, "invalid family_id")
+		return
+	}
 	id := c.Param("id")
 	req, err := bindJSON[types.UpdateSubscriptionRequest](c)
 	if err != nil {
 		validationError(c, err)
 		return
 	}
-	sub, err := h.Svc.UpdateSubscription(userCtx(c), id, req)
+	sub, err := h.Svc.UpdateSubscription(userCtx(c), &fid, id, req)
 	if err != nil {
 		serverError(c, err)
 		return
@@ -270,8 +275,13 @@ func (h *TaskTemplateHandlers) FamilyUpdateSubscription(c *gin.Context) {
 
 // FamilyDeleteSubscription deletes a family-level subscription.
 func (h *TaskTemplateHandlers) FamilyDeleteSubscription(c *gin.Context) {
+	fid, err := uuid.Parse(familyID(c))
+	if err != nil {
+		badRequest(c, "invalid family_id")
+		return
+	}
 	id := c.Param("id")
-	if err := h.Svc.DeleteSubscription(userCtx(c), id); err != nil {
+	if err := h.Svc.DeleteSubscription(userCtx(c), &fid, id); err != nil {
 		serverError(c, err)
 		return
 	}
@@ -280,8 +290,13 @@ func (h *TaskTemplateHandlers) FamilyDeleteSubscription(c *gin.Context) {
 
 // FamilyRefreshSubscription triggers a single family-level subscription refresh.
 func (h *TaskTemplateHandlers) FamilyRefreshSubscription(c *gin.Context) {
+	fid, err := uuid.Parse(familyID(c))
+	if err != nil {
+		badRequest(c, "invalid family_id")
+		return
+	}
 	id := c.Param("id")
-	sub, err := h.Svc.RefreshSubscription(userCtx(c), id)
+	sub, err := h.Svc.RefreshSubscription(userCtx(c), &fid, id)
 	if err != nil {
 		serverError(c, err)
 		return
@@ -292,7 +307,7 @@ func (h *TaskTemplateHandlers) FamilyRefreshSubscription(c *gin.Context) {
 // AdminRefreshSubscription triggers a single system-level subscription refresh.
 func (h *TaskTemplateHandlers) AdminRefreshSubscription(c *gin.Context) {
 	id := c.Param("id")
-	sub, err := h.Svc.RefreshSubscription(userCtx(c), id)
+	sub, err := h.Svc.RefreshSubscription(userCtx(c), nil, id)
 	if err != nil {
 		serverError(c, err)
 		return

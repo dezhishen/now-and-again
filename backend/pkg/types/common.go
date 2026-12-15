@@ -30,20 +30,21 @@ const (
 	TriStateFalse TriState = "false" // only false
 )
 
+var triStateParseActions = map[string]TriState{
+	"true":  TriStateTrue,
+	"false": TriStateFalse,
+}
+
 // ParseTriState parses a query param into a TriState.
 // Returns Unset if the param is absent.
 func ParseTriState(v string, present bool) TriState {
 	if !present {
 		return TriStateUnset
 	}
-	switch v {
-	case "true":
-		return TriStateTrue
-	case "false":
-		return TriStateFalse
-	default:
-		return TriStateUnset
+	if state, ok := triStateParseActions[v]; ok {
+		return state
 	}
+	return TriStateUnset
 }
 
 // ─── Enums ────────────────────────────────────────────────────────

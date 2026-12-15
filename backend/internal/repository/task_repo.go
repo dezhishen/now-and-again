@@ -21,6 +21,13 @@ func (r *TaskRepo) Tx(fn func(tx *TaskRepo) error) error {
 	})
 }
 
+// WithinTx implements UnitOfWork using the narrow TaskStore port.
+func (r *TaskRepo) WithinTx(fn func(tx TaskStore) error) error {
+	return r.db.Transaction(func(txDB *gorm.DB) error {
+		return fn(&TaskRepo{db: txDB})
+	})
+}
+
 // ─── Task Template ───────────────────────────────────────────────
 
 func (r *TaskRepo) CreateTask(t *TaskModel) error {
@@ -64,21 +71,40 @@ func (r *TaskRepo) ListTasksByFamily(familyID string) ([]TaskModel, error) {
 // ListTasksByFamilyFiltered returns tasks for a family with optional archived/enabled/name filters.
 // archivedFilter / disabledFilter: Unset = no filter, True = only true, False = only false.
 // name: when non-empty, filters tasks whose name contains the given substring (case-insensitive LIKE).
+type triStateQueryAction interface {
+	Apply(q *gorm.DB, column string) *gorm.DB
+}
+
+type boolQueryAction struct {
+	value bool
+}
+
+func (a boolQueryAction) Apply(q *gorm.DB, column string) *gorm.DB {
+	return q.Where(column+" = ?", a.value)
+}
+
+var archivedFilterActions = map[types.TriState]triStateQueryAction{
+	types.TriStateTrue:  boolQueryAction{value: true},
+	types.TriStateFalse: boolQueryAction{value: false},
+}
+
+var disabledFilterActions = map[types.TriState]triStateQueryAction{
+	types.TriStateTrue:  boolQueryAction{value: false},
+	types.TriStateFalse: boolQueryAction{value: true},
+}
+
+func applyTriStateFilter(q *gorm.DB, actions map[types.TriState]triStateQueryAction, filter types.TriState, column string) *gorm.DB {
+	if action := actions[filter]; action != nil {
+		return action.Apply(q, column)
+	}
+	return q
+}
+
 func (r *TaskRepo) ListTasksByFamilyFiltered(familyID string, archivedFilter, disabledFilter types.TriState, name string) ([]TaskModel, error) {
 	var tasks []TaskModel
 	q := r.db.Preload("Group").Where("family_id = ? AND is_root = ?", familyID, true)
-	switch archivedFilter {
-	case types.TriStateTrue:
-		q = q.Where("archived = ?", true)
-	case types.TriStateFalse:
-		q = q.Where("archived = ?", false)
-	}
-	switch disabledFilter {
-	case types.TriStateTrue:
-		q = q.Where("enabled = ?", false)
-	case types.TriStateFalse:
-		q = q.Where("enabled = ?", true)
-	}
+	q = applyTriStateFilter(q, archivedFilterActions, archivedFilter, "archived")
+	q = applyTriStateFilter(q, disabledFilterActions, disabledFilter, "enabled")
 	if name != "" {
 		q = q.Where("LOWER(name) LIKE LOWER(?)", "%"+name+"%")
 	}
@@ -197,12 +223,13 @@ func (r *TaskRepo) DeleteTodo(id string) error {
 	return r.db.Where("id = ?", id).Delete(&TodoModel{}).Error
 }
 
-func (r *TaskRepo) HasPendingTodoForTaskToday(taskID string, today time.Time) (bool, error) {
+// HasPendingTodoForTaskInRange reports whether a pending todo for taskID was
+// created in the absolute time range [start, end). Callers compute the range
+// from the task's own timezone (schedule.DayBounds).
+func (r *TaskRepo) HasPendingTodoForTaskInRange(taskID string, start, end time.Time) (bool, error) {
 	var count int64
-	startOfDay := time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, today.Location())
-	endOfDay := startOfDay.Add(24 * time.Hour)
 	err := r.db.Model(&TodoModel{}).
-		Where("task_id = ? AND status = 'pending' AND created_at >= ? AND created_at < ?", taskID, startOfDay, endOfDay).
+		Where("task_id = ? AND status = 'pending' AND created_at >= ? AND created_at < ?", taskID, start, end).
 		Count(&count).Error
 	return count > 0, err
 }
@@ -214,6 +241,26 @@ func (r *TaskRepo) HasPendingTodoByRootID(rootID string) (bool, error) {
 		Where("root_id = ? AND status = ?", rootID, string(types.TodoStatusPending)).
 		Count(&count).Error
 	return count > 0, err
+}
+
+// ListPendingTodosByRootID returns all pending todos in the root task tree,
+// ordered from oldest to newest, for previous-occurrence policies.
+func (r *TaskRepo) ListPendingTodosByRootID(rootID string) ([]TodoModel, error) {
+	var todos []TodoModel
+	err := r.db.Where("root_id = ? AND status = ?", rootID, string(types.TodoStatusPending)).
+		Order("created_at ASC").Find(&todos).Error
+	return todos, err
+}
+
+// UpdateTodoSchedule moves a pending todo to a new occurrence window.
+func (r *TaskRepo) UpdateTodoSchedule(todoID string, dueStart, dueDate time.Time) error {
+	return r.db.Model(&TodoModel{}).
+		Where("id = ? AND status = ?", todoID, string(types.TodoStatusPending)).
+		Updates(map[string]interface{}{
+			"due_start":  dueStart,
+			"due_date":   dueDate,
+			"updated_at": timeutil.Now(),
+		}).Error
 }
 
 // SetActiveTodoID atomically claims the active_todo_id slot on a task.

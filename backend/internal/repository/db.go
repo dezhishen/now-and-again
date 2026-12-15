@@ -77,9 +77,10 @@ func NewDB(cfg config.DatabaseConfig) (*gorm.DB, error) {
 	return db, nil
 }
 
-// Migrate runs auto-migration for all models (built-in + plugin-registered).
-func Migrate(db *gorm.DB) error {
-	logger.Infof("running database migrations...")
+// autoMigrateAll runs AutoMigrate for all models (built-in + plugin-registered).
+// It is used by the versioned migration runner for the initial baseline and is
+// idempotent, so it can also reconcile legacy unversioned databases.
+func autoMigrateAll(db *gorm.DB) error {
 	models := []any{
 		&UserModel{},
 		&AccountModel{},

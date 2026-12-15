@@ -15,6 +15,7 @@ import (
 	"github.com/dezhishen/now-and-again/backend/pkg/logger"
 	"github.com/dezhishen/now-and-again/backend/pkg/model"
 	"github.com/dezhishen/now-and-again/backend/pkg/tasktemplate"
+	"github.com/dezhishen/now-and-again/backend/pkg/timeutil"
 )
 
 // dataDir is set once at startup via SetDataDir.
@@ -44,6 +45,9 @@ func (p *Provider) Code() string        { return "builtin" }
 func (p *Provider) Name() string        { return "内置模板" }
 func (p *Provider) Description() string { return "系统预置的任务模板" }
 
+// AllowFamilyRefresh reports that builtin templates are managed system-wide.
+func (p *Provider) AllowFamilyRefresh() bool { return false }
+
 func (p *Provider) LastSyncAt() *time.Time {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -60,33 +64,36 @@ func (p *Provider) SyncStatus() string {
 	return p.syncStatus
 }
 
-func (p *Provider) Sync(ctx context.Context, storage tasktemplate.TemplateStorage) error {
+func (p *Provider) setSyncStatus(status string) {
+	p.mu.Lock()
+	p.syncStatus = status
+	p.mu.Unlock()
+}
+
+func (p *Provider) finishSync(err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if err != nil {
+		p.syncStatus = "error"
+		return
+	}
+	p.syncStatus = "idle"
+	p.lastSync = timeutil.Now()
+}
+
+func (p *Provider) Sync(ctx context.Context, storage tasktemplate.TemplateStorage) (retErr error) {
+	p.setSyncStatus("syncing")
+	defer func() { p.finishSync(retErr) }()
+
 	if dataDir == "" {
 		return fmt.Errorf("builtin: data dir not set, call SetDataDir before Sync")
 	}
-
-	p.mu.Lock()
-	p.syncStatus = "syncing"
-	p.mu.Unlock()
-
-	var syncErr error
-	defer func() {
-		p.mu.Lock()
-		if syncErr != nil {
-			p.syncStatus = "error"
-		} else {
-			p.syncStatus = "idle"
-			p.lastSync = time.Now()
-		}
-		p.mu.Unlock()
-	}()
 
 	dir := templatesDir()
 
 	// Ensure the templates directory exists (admins put .yaml files here).
 	if err := os.MkdirAll(dir, 0755); err != nil {
-		syncErr = fmt.Errorf("builtin: create templates dir %s: %w", dir, err)
-		return syncErr
+		return fmt.Errorf("builtin: create templates dir %s: %w", dir, err)
 	}
 
 	entries, err := os.ReadDir(dir)
@@ -94,69 +101,65 @@ func (p *Provider) Sync(ctx context.Context, storage tasktemplate.TemplateStorag
 		logger.Infof("[builtin] no templates directory at %s, skipping (this is normal if no custom templates)", dir)
 		return nil
 	}
-
 	if len(entries) == 0 {
 		logger.Infof("[builtin] templates directory %s is empty, skipping", dir)
 		return nil
 	}
 
+	// Phase 1: read + parse every YAML file outside the DB transaction.
+	// Any failure aborts the sync without touching existing templates.
 	seen := make(map[string]bool)
-	hadFailure := false
-
+	var models []*model.TaskTemplateModel
+	fileCount := 0
 	for _, entry := range entries {
 		if entry.IsDir() {
 			continue
 		}
-		if filepath.Ext(entry.Name()) != ".yaml" && filepath.Ext(entry.Name()) != ".yml" {
+		ext := filepath.Ext(entry.Name())
+		if ext != ".yaml" && ext != ".yml" {
 			continue
 		}
+		fileCount++
 		path := filepath.Join(dir, entry.Name())
 		data, err := os.ReadFile(path)
 		if err != nil {
-			logger.Warnf("[builtin] read %s: %v (skipping)", entry.Name(), err)
-			hadFailure = true
-			continue
+			return fmt.Errorf("builtin: read %s: %w", entry.Name(), err)
 		}
-
 		doc, err := parseYAMLDocument(data)
 		if err != nil {
-			logger.Warnf("[builtin] parse %s: %v (skipping)", entry.Name(), err)
-			hadFailure = true
-			continue
+			return fmt.Errorf("builtin: parse %s: %w", entry.Name(), err)
 		}
-
 		for _, t := range doc.Templates {
-			m := yamlEntryToModel("builtin", &t)
-			if err := storage.UpsertTemplate(m); err != nil {
-				logger.Warnf("[builtin] upsert %s: %v", t.Code, err)
-				continue
-			}
+			models = append(models, yamlEntryToModel("builtin", &t))
 			seen[t.Code] = true
 		}
-		logger.Infof("[builtin] synced %s (%d templates)", entry.Name(), len(doc.Templates))
+		logger.Infof("[builtin] loaded %s (%d templates)", entry.Name(), len(doc.Templates))
 	}
-
-	if hadFailure {
-		logger.Warnf("[builtin] one or more files failed, keeping existing template data")
+	if fileCount == 0 {
+		logger.Infof("[builtin] templates directory %s has no yaml files, skipping", dir)
 		return nil
 	}
 
-	// Remove templates that are no longer in the templates directory.
-	existing, err := storage.FindByProvider("builtin")
-	if err != nil {
-		syncErr = fmt.Errorf("builtin: list existing: %w", err)
-		return syncErr
-	}
-	for _, e := range existing {
-		if !seen[e.TemplateCode] {
-			if err := storage.DeleteTemplate("builtin", e.TemplateCode); err != nil {
-				syncErr = fmt.Errorf("builtin: delete stale %s: %w", e.TemplateCode, err)
-				return syncErr
+	// Phase 2: apply all upserts and stale deletions atomically.
+	return storage.Tx(func(tx tasktemplate.TemplateStorage) error {
+		existing, err := tx.FindByProvider("builtin")
+		if err != nil {
+			return fmt.Errorf("builtin: list existing: %w", err)
+		}
+		for _, m := range models {
+			if err := tx.UpsertTemplate(m); err != nil {
+				return fmt.Errorf("builtin: upsert template %s: %w", m.TemplateCode, err)
 			}
 		}
-	}
-
-	return nil
+		for _, e := range existing {
+			if !seen[e.TemplateCode] {
+				if err := tx.DeleteTemplate("builtin", e.TemplateCode); err != nil {
+					return fmt.Errorf("builtin: delete stale %s: %w", e.TemplateCode, err)
+				}
+			}
+		}
+		return nil
+	})
 }
 
 // SyncOne is not supported for the builtin provider (no subscriptions).

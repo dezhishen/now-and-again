@@ -1,6 +1,7 @@
 package timeutil
 
 import (
+	"sync"
 	"testing"
 	"time"
 )
@@ -50,4 +51,45 @@ func TestUTC_AlreadyUTC(t *testing.T) {
 	if !UTC(orig).Equal(orig) {
 		t.Error("should not change UTC time")
 	}
+}
+
+func TestLoadLocation_CachesSamePointer(t *testing.T) {
+	loc1 := LoadLocation("Asia/Shanghai")
+	loc2 := LoadLocation("Asia/Shanghai")
+	if loc1 != loc2 {
+		t.Fatal("LoadLocation should return the cached *time.Location pointer")
+	}
+	if loc1.String() != "Asia/Shanghai" {
+		t.Fatalf("LoadLocation returned %q", loc1.String())
+	}
+}
+
+func TestLoadLocation_InvalidOrEmptyFallsBackUTC(t *testing.T) {
+	if got := LoadLocation(""); got != time.UTC {
+		t.Errorf("LoadLocation(\"\") = %v, want UTC", got)
+	}
+	if got := LoadLocation("Not/AZone"); got != time.UTC {
+		t.Errorf("LoadLocation(invalid) = %v, want UTC", got)
+	}
+}
+
+func TestLoadLocation_ConcurrentSafe(t *testing.T) {
+	var wg sync.WaitGroup
+	for i := 0; i < 32; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := 0; j < 100; j++ {
+				if loc := LoadLocation("America/New_York"); loc.String() != "America/New_York" {
+					t.Errorf("unexpected location %q", loc.String())
+					return
+				}
+				if loc := LoadLocation("Not/AZone"); loc != time.UTC {
+					t.Errorf("invalid location should be UTC, got %v", loc)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }

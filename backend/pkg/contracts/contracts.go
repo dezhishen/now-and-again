@@ -136,9 +136,9 @@ type TaskTemplateContract interface {
 	// Subscription management.
 	ListSubscriptions(ctx context.Context, familyID *uuid.UUID) ([]types.TaskTemplateSubscription, error)
 	CreateSubscription(ctx context.Context, familyID *uuid.UUID, req *types.CreateSubscriptionRequest) (*types.TaskTemplateSubscription, error)
-	UpdateSubscription(ctx context.Context, id string, req *types.UpdateSubscriptionRequest) (*types.TaskTemplateSubscription, error)
-	DeleteSubscription(ctx context.Context, id string) error
-	RefreshSubscription(ctx context.Context, id string) (*types.TaskTemplateSubscription, error)
+	UpdateSubscription(ctx context.Context, familyID *uuid.UUID, id string, req *types.UpdateSubscriptionRequest) (*types.TaskTemplateSubscription, error)
+	DeleteSubscription(ctx context.Context, familyID *uuid.UUID, id string) error
+	RefreshSubscription(ctx context.Context, familyID *uuid.UUID, id string) (*types.TaskTemplateSubscription, error)
 }
 
 type AllContracts struct {

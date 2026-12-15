@@ -21,6 +21,17 @@ type Handler interface {
 
 // ─── Registry ────────────────────────────────────────────────────
 
+// DefaultKind is used when a location request omits kind.
+const DefaultKind = "indoor"
+
+// NormalizeKind resolves an empty kind to the framework default.
+func NormalizeKind(kind string) string {
+	if kind == "" {
+		return DefaultKind
+	}
+	return kind
+}
+
 var registry = map[string]Handler{}
 
 func Register(h Handler) { registry[h.Kind()] = h }

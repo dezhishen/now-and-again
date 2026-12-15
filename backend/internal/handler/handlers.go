@@ -7,27 +7,31 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dezhishen/now-and-again/backend/internal/apperr"
+	"github.com/dezhishen/now-and-again/backend/internal/requestctx"
 	"github.com/dezhishen/now-and-again/backend/pkg/contracts"
 	"github.com/dezhishen/now-and-again/backend/pkg/logger"
 	"github.com/dezhishen/now-and-again/backend/pkg/types"
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 )
 
 // ─── Context helpers ──────────────────────────────────────────────
 
 func userCtx(c *gin.Context) context.Context {
-	uid, _ := c.Get("user_id")
-	ctx := c.Request.Context()
-	if uid != nil {
-		ctx = context.WithValue(ctx, "user_id", uid.(string))
+	var scope requestctx.Scope
+	if uid, ok := c.Get("user_id"); ok {
+		scope.UserID, _ = uid.(string)
 	}
-	fid, _ := c.Get("family_id")
-	if fid != nil {
-		ctx = context.WithValue(ctx, "family_id", fid.(string))
+	if fid, ok := c.Get("family_id"); ok {
+		scope.FamilyID, _ = fid.(string)
 	}
-	return ctx
+	if tz, ok := c.Get("request_timezone"); ok {
+		scope.RequestTimezone, _ = tz.(string)
+	}
+	return requestctx.WithScope(c.Request.Context(), scope)
 }
 
 func familyID(c *gin.Context) string {
@@ -78,6 +82,14 @@ func tryHandleKnownError(c *gin.Context, err error) bool {
 		return false
 	}
 
+	// Typed application errors take precedence over legacy string matching.
+	if ae, ok := apperr.As(err); ok {
+		if action := appErrorActions[ae.Kind]; action != nil {
+			action.Handle(c, ae)
+			return true
+		}
+	}
+
 	if errors.Is(err, types.ErrRefreshTokenInvalid) {
 		unauthorized(c, "登录状态已过期，请重新登录")
 		return true
@@ -88,30 +100,8 @@ func tryHandleKnownError(c *gin.Context, err error) bool {
 		return true
 	}
 
-	msg := strings.ToLower(err.Error())
-
-	if strings.Contains(msg, "not authenticated") || strings.Contains(msg, "authentication required") || strings.Contains(msg, "invalid credentials") {
-		unauthorized(c, err.Error())
-		return true
-	}
-
-	if strings.Contains(msg, "forbidden") || strings.Contains(msg, "permission") || strings.Contains(msg, "only ") || strings.Contains(msg, "not the owner") {
-		apiError(c, http.StatusForbidden, types.ErrForbidden, err.Error())
-		return true
-	}
-
-	if strings.Contains(msg, "not found") {
-		notFound(c, err.Error())
-		return true
-	}
-
-	if strings.Contains(msg, "already") || strings.Contains(msg, "exists") || strings.Contains(msg, "duplicate") || strings.Contains(msg, "conflict") {
-		apiError(c, http.StatusConflict, types.ErrConflict, err.Error())
-		return true
-	}
-
-	if strings.Contains(msg, "invalid") || strings.Contains(msg, "required") || strings.Contains(msg, "must") || strings.Contains(msg, "disabled") || strings.Contains(msg, "参数") || strings.Contains(msg, "无效") || strings.Contains(msg, "无法") {
-		badRequest(c, err.Error())
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		notFound(c, "resource not found")
 		return true
 	}
 
@@ -150,19 +140,78 @@ func lowerFirst(s string) string {
 	return strings.ToLower(s[:1]) + s[1:]
 }
 
-func validationMsg(fe validator.FieldError) string {
-	switch fe.Tag() {
-	case "required":
-		return "不能为空"
-	case "min":
+// appErrorAction maps an apperr kind to its HTTP response strategy.
+type appErrorAction interface {
+	Handle(c *gin.Context, ae *apperr.Error)
+}
+
+type appErrorActionFunc func(c *gin.Context, ae *apperr.Error)
+
+func (f appErrorActionFunc) Handle(c *gin.Context, ae *apperr.Error) { f(c, ae) }
+
+var appErrorActions = map[apperr.Kind]appErrorAction{
+	apperr.KindNotFound: appErrorActionFunc(func(c *gin.Context, ae *apperr.Error) {
+		notFound(c, ae.Error())
+	}),
+	apperr.KindForbidden: appErrorActionFunc(func(c *gin.Context, ae *apperr.Error) {
+		apiError(c, http.StatusForbidden, types.ErrForbidden, ae.Error())
+	}),
+	apperr.KindConflict: appErrorActionFunc(func(c *gin.Context, ae *apperr.Error) {
+		apiError(c, http.StatusConflict, types.ErrConflict, ae.Error())
+	}),
+	apperr.KindUnauthorized: appErrorActionFunc(func(c *gin.Context, ae *apperr.Error) {
+		unauthorized(c, ae.Error())
+	}),
+	apperr.KindValidation: appErrorActionFunc(func(c *gin.Context, ae *apperr.Error) {
+		if len(ae.Fields) > 0 {
+			fields := make([]types.FieldError, 0, len(ae.Fields))
+			for _, f := range ae.Fields {
+				fields = append(fields, types.FieldError{Field: f.Field, Message: f.Message})
+			}
+			apiErrorDetails(c, http.StatusBadRequest, types.ErrValidation, ae.Error(), fields)
+			return
+		}
+		apiError(c, http.StatusBadRequest, types.ErrValidation, ae.Error())
+	}),
+	apperr.KindBadRequest: appErrorActionFunc(func(c *gin.Context, ae *apperr.Error) {
+		badRequest(c, ae.Error())
+	}),
+	apperr.KindInternal: appErrorActionFunc(func(c *gin.Context, ae *apperr.Error) {
+		logger.Errorf("handler internal error: %v", ae)
+		apiError(c, http.StatusInternalServerError, types.ErrInternal, "服务器内部错误")
+	}),
+}
+
+// validationMessageAction formats a single validation failure.
+type validationMessageAction interface {
+	Format(fe validator.FieldError) string
+}
+
+type validationMessageFunc func(fe validator.FieldError) string
+
+func (f validationMessageFunc) Format(fe validator.FieldError) string { return f(fe) }
+
+var validationMessageActions = map[string]validationMessageAction{
+	"required": validationMessageFunc(func(validator.FieldError) string { return "不能为空" }),
+	"min": validationMessageFunc(func(fe validator.FieldError) string {
 		return "长度不足，最小 " + fe.Param()
-	case "max":
+	}),
+	"max": validationMessageFunc(func(fe validator.FieldError) string {
 		return "超出最大长度限制 " + fe.Param()
-	case "email":
-		return "邮箱格式不正确"
-	default:
-		return "校验失败: " + fe.Tag()
+	}),
+	"email": validationMessageFunc(func(validator.FieldError) string { return "邮箱格式不正确" }),
+}
+
+var validationMessageFallback = validationMessageFunc(func(fe validator.FieldError) string {
+	return "校验失败: " + fe.Tag()
+})
+
+func validationMsg(fe validator.FieldError) string {
+	action := validationMessageActions[fe.Tag()]
+	if action == nil {
+		action = validationMessageFallback
 	}
+	return action.Format(fe)
 }
 
 // ─── Param parsers ────────────────────────────────────────────────

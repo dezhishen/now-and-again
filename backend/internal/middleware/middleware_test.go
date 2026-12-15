@@ -376,9 +376,26 @@ func TestScopeGuard_APIKey_NoScopes_Forbidden(t *testing.T) {
 
 	w := doRequest(router, "POST", "/api/tasks", nil)
 
-	// POST /api/tasks should require task:write scope
-	if w.Code != 403 && w.Code != 200 {
-		t.Logf("POST /api/tasks with task:read scope got %d", w.Code)
+	// POST /api/tasks requires task:write; the key only has task:read.
+	if w.Code != 403 {
+		t.Errorf("want 403 for insufficient scope, got %d", w.Code)
+	}
+}
+
+func TestScopeGuard_APIKey_UnknownRoute_FailClosed(t *testing.T) {
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set("auth_method", "api_key")
+		c.Set("api_key_scopes", []string{"task:read", "task:write", "admin:write"})
+		c.Next()
+	})
+	router.Use(ScopeGuard())
+	router.POST("/api/some-new-route", func(c *gin.Context) { c.JSON(200, gin.H{"ok": true}) })
+
+	w := doRequest(router, "POST", "/api/some-new-route", nil)
+
+	if w.Code != 403 {
+		t.Errorf("unknown route should fail closed, got %d", w.Code)
 	}
 }
 
@@ -397,6 +414,45 @@ func TestScopeGuard_APIKey_SufficientScopes(t *testing.T) {
 	// GET /api/tasks requires task:read
 	if w.Code != 200 {
 		t.Errorf("want 200 for sufficient scope, got %d", w.Code)
+	}
+}
+
+// ─── Test: RequestTimezone ───────────────────────────────────────
+
+func TestRequestTimezone_ValidHeader(t *testing.T) {
+	router := gin.New()
+	router.Use(RequestTimezone())
+	router.GET("/test", func(c *gin.Context) {
+		tz, _ := c.Get("request_timezone")
+		c.JSON(200, gin.H{"tz": tz})
+	})
+
+	w := doRequest(router, "GET", "/test", map[string]string{"X-Timezone": "Europe/London"})
+	if w.Code != 200 {
+		t.Fatalf("want 200, got %d", w.Code)
+	}
+	var body map[string]interface{}
+	json.Unmarshal(w.Body.Bytes(), &body)
+	if body["tz"] != "Europe/London" {
+		t.Errorf("request_timezone = %v, want Europe/London", body["tz"])
+	}
+}
+
+func TestRequestTimezone_InvalidHeaderIgnored(t *testing.T) {
+	router := gin.New()
+	router.Use(RequestTimezone())
+	router.GET("/test", func(c *gin.Context) {
+		tz, exists := c.Get("request_timezone")
+		c.JSON(200, gin.H{"tz": tz, "exists": exists})
+	})
+
+	for _, tz := range []string{"", "Local", "Not/AZone"} {
+		w := doRequest(router, "GET", "/test", map[string]string{"X-Timezone": tz})
+		var body map[string]interface{}
+		json.Unmarshal(w.Body.Bytes(), &body)
+		if body["exists"] == true {
+			t.Errorf("timezone %q must not be accepted, got %v", tz, body["tz"])
+		}
 	}
 }
 
