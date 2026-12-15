@@ -19,6 +19,7 @@ export interface Family {
   name: string
   invite_code: string
   created_by: string
+  timezone: string
   archived: boolean
   cover_image_id?: string
   thumbnail_url?: string
@@ -190,7 +191,13 @@ export interface Task {
   name: string
   schedule_type: string
   schedule_data: any
+  /** Concrete IANA timezone used to interpret schedule_data wall-clock values. */
+  timezone: string
+  /** UTC instant for one-shot tasks (derived server-side from date/time+timezone). */
+  scheduled_at?: string
   duration?: string
+  /** Strategy name for handling previous pending todo when next trigger fires. */
+  previous_todo_strategy?: string
   enabled: boolean
   kind: string
   display_summary?: string

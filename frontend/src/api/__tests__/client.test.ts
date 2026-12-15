@@ -144,3 +144,45 @@ describe('ApiClient onFamilyNotFound callback', () => {
     expect(spy).not.toHaveBeenCalled()
   })
 })
+
+describe('ApiClient getRaw retry after token refresh', () => {
+  it('should retry with the refreshed token and send X-Timezone', async () => {
+    vi.resetModules()
+    mockFetch.mockReset()
+    const calls: Array<{ url: string; headers: Record<string, string> }> = []
+    mockFetch.mockImplementation(async (url: string, init: any) => {
+      calls.push({ url, headers: init?.headers || {} })
+      if (url === '/api/auth/refresh') {
+        return {
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve({ success: true, data: { access_token: 'new-token', user: { id: 'u1' } } }),
+        }
+      }
+      if (calls.filter(c => c.url === '/api/raw').length === 1) {
+        return {
+          ok: false,
+          status: 401,
+          json: () => Promise.resolve({ success: false, error: { code: 'UNAUTHORIZED', summary: 'expired' } }),
+        }
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve({ success: true, data: { value: 42 } }),
+      }
+    })
+
+    const { api } = await import('../client')
+    ;(api as any).accessToken = 'old-token'
+    ;(api as any).accessTokenExpiresAt = Date.now() + 3600000
+
+    const data = await api.getRaw<{ value: number }>('/raw')
+    expect(data).toEqual({ value: 42 })
+    const rawCalls = calls.filter(c => c.url === '/api/raw')
+    expect(rawCalls).toHaveLength(2)
+    expect(rawCalls[0].headers.Authorization).toBe('Bearer old-token')
+    expect(rawCalls[1].headers.Authorization).toBe('Bearer new-token')
+    expect(rawCalls[0].headers['X-Timezone']).toBeTruthy()
+  })
+})

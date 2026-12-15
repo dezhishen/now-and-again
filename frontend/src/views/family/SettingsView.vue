@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {inject, onMounted, ref, type Ref, watch} from 'vue'
+import {computed, inject, onMounted, ref, type Ref, watch} from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { useRouter } from 'vue-router'
 import { useI18n } from '@/i18n'
@@ -9,7 +9,9 @@ import { useLoading } from '@/composables/useLoading'
 import { useConfirm } from '@/composables/useConfirm'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { copyWithToast } from '@/composables/useClipboard'
+import { COMMON_TIMEZONES, getDeviceTimezone, isValidTimezone } from '@/composables/timezone'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import { ApiRequestError } from '@/types'
 import type { Family } from '@/types'
 
 const router = useRouter()
@@ -24,15 +26,39 @@ watch(refreshKey, (newVal) => { if (newVal === 'settings') withLoading(loadFamil
 const family = ref<Family | null>(null)
 const { loading, withLoading } = useLoading()
 const editName = ref('')
+const editTimezone = ref('Asia/Shanghai')
 const saving = ref(false)
 const saved = ref(false)
+const timezoneSaving = ref(false)
+const timezoneSaved = ref(false)
 const { error, setError, clearError } = useErrorHandler()
+const timezoneOptions = computed(() => Array.from(new Set([getDeviceTimezone(), ...COMMON_TIMEZONES])))
 
 async function loadFamily() {
   try {
     family.value = await api.get<Family>('/families/' + familyId())
     editName.value = family.value.name
+    editTimezone.value = family.value.timezone || 'Asia/Shanghai'
   } catch { /* */ }
+}
+
+async function saveTimezone() {
+  if (!isValidTimezone(editTimezone.value)) {
+    setError(new ApiRequestError({ code: 'VALIDATION_ERROR', summary: t('settingsPage.timezoneInvalid') }, 400))
+    return
+  }
+  timezoneSaving.value = true
+  clearError()
+  timezoneSaved.value = false
+  try {
+    await api.patch('/families/' + familyId(), { timezone: editTimezone.value })
+    if (family.value) family.value.timezone = editTimezone.value
+    timezoneSaved.value = true
+    setTimeout(() => { timezoneSaved.value = false }, 2000)
+  } catch (e: any) {
+    setError(e)
+    editTimezone.value = family.value?.timezone || 'Asia/Shanghai'
+  } finally { timezoneSaving.value = false }
 }
 
 onMounted(async () => {
@@ -100,6 +126,27 @@ async function copyInviteCode() {
           {{ saving ? t('app.saving') : saved ? t('settingsPage.saved') : t('settingsPage.save') }}
         </button>
       </div>
+    </div>
+
+    <!-- Family timezone -->
+    <div class="card mb-4">
+      <label class="text-sm text-gray-400 mb-2 block">{{ t('settingsPage.timezone') }}</label>
+      <div class="flex gap-2">
+        <input
+          v-model="editTimezone"
+          data-testid="family-timezone-input"
+          list="family-timezone-options"
+          class="input flex-1"
+          @keyup.enter="saveTimezone"
+        />
+        <datalist id="family-timezone-options">
+          <option v-for="tz in timezoneOptions" :key="tz" :value="tz" />
+        </datalist>
+        <button :disabled="timezoneSaving" class="btn-primary text-sm whitespace-nowrap" @click="saveTimezone">
+          {{ timezoneSaving ? t('app.saving') : timezoneSaved ? t('settingsPage.timezoneSaved') : t('settingsPage.timezoneSave') }}
+        </button>
+      </div>
+      <p class="text-xs text-gray-400 mt-2">{{ t('settingsPage.timezoneHint') }}</p>
     </div>
 
     <!-- Danger Zone -->

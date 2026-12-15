@@ -2,6 +2,7 @@
 import type { CheckItem, BranchItem, FamilyGroup } from '@/types'
 import { useI18n } from '@/i18n'
 import SubTaskEditor from '@/components/tasks/SubTaskEditor.vue'
+import { DEFAULT_TASK_KIND } from '@/composables/useTaskKinds'
 
 const { t } = useI18n()
 
@@ -20,7 +21,7 @@ function onToggleCreateTodo(b: BranchItem) {
     b.branch_task = {
       task: {
         name: '',
-        kind: 'simple',
+        kind: DEFAULT_TASK_KIND,
         schedule_type: 'daily',
         schedule_data: { time: '09:00' },
       } as any,
@@ -37,7 +38,7 @@ function addItem() {
         name: '异常',
         create_todo: true,
         branch_task: {
-          task: { name: '', kind: 'simple', schedule_type: 'once', schedule_data: { time: '09:00' } } as any,
+          task: { name: '', kind: DEFAULT_TASK_KIND, schedule_type: 'once', schedule_data: { time: '09:00' } } as any,
         },
       } as any,
     ],

@@ -5,9 +5,11 @@
  *
  * v-model shape: { name, schedule_type, schedule_data, group_id, location_id, enabled }
  */
+import { computed } from 'vue'
 import { useI18n } from '@/i18n'
-import type { I18nKey } from '@/i18n'
 import type { FamilyGroup } from '@/types'
+import { getScheduleTypes } from '@/components/schedule/registry'
+import ScheduleDataFields from '@/components/schedule/ScheduleDataFields.vue'
 
 export interface TaskBaseFields {
   name: string
@@ -42,32 +44,17 @@ defineProps<{
   locations: { id: string; name: string }[]
 }>()
 
-const SCHEDULE_TYPES: { value: string; labelKey: I18nKey }[] = [
-  { value: 'once', labelKey: 'schedule.once' },
-  { value: 'daily', labelKey: 'schedule.daily' },
-  { value: 'weekly', labelKey: 'schedule.weekly' },
-  { value: 'monthly', labelKey: 'schedule.monthly' },
-  { value: 'interval', labelKey: 'schedule.interval' },
-]
+const SCHEDULE_TYPES = getScheduleTypes()
 
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
-const MONTH_DAYS = Array.from({ length: 31 }, (_, i) => i + 1)
-
-function ensureSD(task: TaskBaseFields) {
-  if (!task.schedule_data || typeof task.schedule_data !== 'object') {
-    task.schedule_data = {}
-  }
-}
-
-function toggleDay(task: TaskBaseFields, d: number) {
-  ensureSD(task)
-  if (!Array.isArray(task.schedule_data.days)) {
-    task.schedule_data.days = []
-  }
-  const idx = task.schedule_data.days.indexOf(d)
-  if (idx >= 0) task.schedule_data.days.splice(idx, 1)
-  else task.schedule_data.days.push(d)
-}
+const scheduleData = computed<Record<string, any>>({
+  get: () => {
+    if (!model.value.schedule_data || typeof model.value.schedule_data !== 'object') {
+      model.value.schedule_data = {}
+    }
+    return model.value.schedule_data
+  },
+  set: data => { model.value.schedule_data = data },
+})
 </script>
 
 <template>
@@ -89,41 +76,10 @@ function toggleDay(task: TaskBaseFields, d: number) {
     <!-- Time -->
     <div>
       <label class="text-xs text-gray-400 block mb-1">触发时间</label>
-      <input v-model="model.schedule_data.time" data-testid="task-time" type="time" class="input" />
+      <input v-model="scheduleData.time" data-testid="task-time" type="time" class="input" />
     </div>
 
-    <!-- Once: date -->
-    <div v-if="model.schedule_type === 'once'">
-      <label class="text-xs text-gray-400 block mb-1">执行日期</label>
-      <input v-model="model.schedule_data.date" type="date" class="input" />
-      <p class="text-xs text-gray-400 mt-1">选择过去的日期会立即生成待办</p>
-    </div>
-
-    <!-- Weekly / Monthly / Interval day picker -->
-    <div v-if="model.schedule_type !== 'daily' && model.schedule_type !== 'once'">
-      <label class="text-xs text-gray-400 block mb-1">
-        {{ model.schedule_type === 'weekly' ? '选择星期' : model.schedule_type === 'monthly' ? '选择日期' : '间隔天数' }}
-      </label>
-      <div class="flex flex-wrap gap-1">
-        <template v-if="model.schedule_type === 'weekly'">
-          <button v-for="(name, i) in WEEKDAYS" :key="i"
-            class="text-xs px-2 py-1 rounded border transition-colors"
-            :class="(model.schedule_data.days || []).includes(i + 1) ? 'bg-primary text-white border-primary' : 'border-gray-200 dark:border-gray-600 dark:text-gray-400'"
-            @click="toggleDay(model, i + 1)">{{ name }}</button>
-        </template>
-        <template v-else-if="model.schedule_type === 'monthly'">
-          <button v-for="d in MONTH_DAYS" :key="d"
-            class="text-xs w-7 h-7 rounded border transition-colors flex items-center justify-center"
-            :class="(model.schedule_data.days || []).includes(d) ? 'bg-primary text-white border-primary' : 'border-gray-200 dark:border-gray-600 dark:text-gray-400'"
-            @click="toggleDay(model, d)">{{ d }}</button>
-        </template>
-        <template v-else>
-          <input type="number" :model-value="model.schedule_data.days?.[0] || 1"
-            @input="ensureSD(model); model.schedule_data.days = [parseInt(($event.target as HTMLInputElement).value) || 1]"
-            class="input w-20" placeholder="天数" min="1" />
-        </template>
-      </div>
-    </div>
+    <ScheduleDataFields v-model="scheduleData" :type="model.schedule_type" />
 
     <!-- Duration -->
     <div>

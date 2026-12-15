@@ -9,7 +9,10 @@ import { api } from '@/api/client'
 import { listTemplates, renderTemplate } from '@/api/task-templates'
 import type { TaskTemplate, TemplateParameter, Location } from '@/types'
 import ScheduleInput from '@/components/schedule/ScheduleInput.vue'
-import { scheduleLabel as buildScheduleLabel } from '@/components/schedule/registry'
+import { buildScheduleDataForType, scheduleLabel as buildScheduleLabel, scheduleStateFromData } from '@/components/schedule/registry'
+import ParamField from '@/components/taskTemplate/fields/ParamField.vue'
+import { defaultValueForParam } from '@/components/taskTemplate/paramRegistry'
+import { getTaskKindBadgeClass } from '@/composables/useTaskKinds'
 
 const { td } = useI18n()
 const { loading, withLoading } = useLoading()
@@ -52,10 +55,7 @@ const STANDARD_PARAMS: TemplateParameter[] = [
 
 // Schedule sub-state (mirrors task form)
 const scheduleType = ref('daily')
-const scheduleTime = ref('09:00')
-const scheduleDate = ref('')
-const scheduleDays = ref<number[]>([])
-const scheduleYearDay = ref(1)
+const scheduleData = ref<Record<string, any>>({ time: '09:00' })
 
 /** Merge standard params into template params (auto-append if not already defined) */
 function mergedParams(tmpl: TaskTemplate | null): TemplateParameter[] {
@@ -71,13 +71,7 @@ function selectTemplate(tmpl: TaskTemplate) {
   // Initialize params with defaults
   const p: Record<string, any> = {}
   allParams.forEach(param => {
-    if (param.default !== undefined) p[param.key] = param.default
-    else if (param.type === 'bool') p[param.key] = false
-    else if (param.type === 'int' || param.type === 'float') p[param.key] = 0
-    else if (param.type === 'location') p[param.key] = param.default || ''
-    else if (param.type === 'group') p[param.key] = param.default || ''
-    else if (param.type === 'array') p[param.key] = param.default || '[]'
-    else p[param.key] = ''
+    p[param.key] = defaultValueForParam(param)
   })
   params.value = p
 
@@ -85,10 +79,8 @@ function selectTemplate(tmpl: TaskTemplate) {
   const td = tmpl.task_defaults || {} as any
   scheduleType.value = td.schedule_type || 'daily'
   const sd = td.schedule_data || {} as any
-  scheduleTime.value = sd.time || '09:00'
-  scheduleDate.value = sd.date || ''
-  scheduleDays.value = sd.days !== undefined ? sd.days : (sd.day !== undefined ? [sd.day] : [])
-  scheduleYearDay.value = sd.day || 1
+  const scheduleState = scheduleStateFromData(scheduleType.value, sd)
+  scheduleData.value = buildScheduleDataForType(scheduleType.value, scheduleState)
 
   rendered.value = null
   step.value = 'params'
@@ -101,22 +93,6 @@ function backToSelect() {
 }
 
 // ── Step: fill params & render ────────────────────────────────────
-
-/** Convert JSON array string to newline-separated text */
-function arrayToText(val: any): string {
-  try {
-    const arr = typeof val === 'string' ? JSON.parse(val) : val
-    return Array.isArray(arr) ? arr.join('\n') : ''
-  } catch {
-    return typeof val === 'string' ? val : ''
-  }
-}
-
-/** Convert newline-separated text to JSON array string */
-function textToArray(text: string): string {
-  const items = text.split('\n').map(s => s.trim()).filter(Boolean)
-  return JSON.stringify(items)
-}
 
 const hasParameters = computed(() => mergedParams(selectedTemplate.value).length > 0)
 
@@ -132,11 +108,12 @@ async function handleRender() {
   try {
     const renderParams: Record<string, any> = { ...params.value }
     // Merge schedule fields into params so the preview reflects user selections
+    const scheduleState = scheduleStateFromData(scheduleType.value, scheduleData.value)
     renderParams['_schedule_type'] = scheduleType.value
-    renderParams['_schedule_time'] = scheduleTime.value
-    renderParams['_schedule_date'] = scheduleDate.value
-    renderParams['_schedule_days'] = scheduleDays.value
-    renderParams['_schedule_year_day'] = scheduleYearDay.value
+    renderParams['_schedule_time'] = scheduleState.time
+    renderParams['_schedule_date'] = scheduleState.date
+    renderParams['_schedule_days'] = scheduleState.days
+    renderParams['_schedule_year_day'] = scheduleState.yearDay
     // Parse array params from JSON string → actual array for Go template range
     for (const [key, val] of Object.entries(renderParams)) {
       if (typeof val === 'string' && val.startsWith('[')) {
@@ -160,36 +137,14 @@ function handleApply() {
   // Merge user-selected schedule into rendered task_defaults
   const td = { ...rendered.value.task_defaults }
   td.schedule_type = scheduleType.value
-  const sd: Record<string, any> = { time: scheduleTime.value }
-  if (scheduleType.value === 'once' && scheduleDate.value) {
-    sd.date = scheduleDate.value
-  }
-  if (scheduleType.value === 'yearly') {
-    sd.day = scheduleYearDay.value
-    sd.days = scheduleDays.value
-  } else if (scheduleDays.value.length > 0) {
-    if (scheduleType.value === 'interval') {
-      sd.days = scheduleDays.value[0] || 1
-    } else {
-      sd.days = scheduleDays.value
-    }
-  }
-  td.schedule_data = sd
+  const scheduleState = scheduleStateFromData(scheduleType.value, scheduleData.value)
+  td.schedule_data = buildScheduleDataForType(scheduleType.value, scheduleState)
   // Merge standard params (group, location) into task_defaults
   if (params.value._group) td.group_id = params.value._group
   if (params.value._location) td.location_id = params.value._location
   emit('apply', selectedTemplate.value, td, rendered.value.extra_schema)
 }
 
-function inputType(p: TemplateParameter): string {
-  switch (p.type) {
-    case 'int': return 'number'
-    case 'float': return 'number'
-    case 'bool': return 'checkbox'
-    case 'time': return 'time'
-    default: return 'text'
-  }
-}
 </script>
 
 <template>
@@ -221,7 +176,7 @@ function inputType(p: TemplateParameter): string {
               <!-- Kind badge (top-right corner) -->
               <div class="absolute -top-0.5 -right-0.5 w-14 h-14 overflow-hidden z-10">
                 <div class="absolute top-2.5 -right-[18px] w-16 text-white text-[10px] font-medium text-center leading-4 rotate-45 shadow-sm"
-                  :class="tmpl.kind === 'inspection' ? 'bg-purple-500' : 'bg-blue-400'"
+                  :class="getTaskKindBadgeClass(tmpl.kind)"
                 >{{ td('taskKind.' + tmpl.kind) || tmpl.kind }}</div>
               </div>
               <span class="text-xl">{{ tmpl.icon || '📋' }}</span>
@@ -250,43 +205,19 @@ function inputType(p: TemplateParameter): string {
               </label>
               <p v-if="p.description" class="text-xs text-gray-400">{{ p.description }}</p>
 
-              <select v-if="p.type === 'select'" v-model="params[p.key]"
-                class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm">
-                <option v-for="opt in p.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-              </select>
-              <select v-else-if="p.type === 'location'" v-model="params[p.key]"
-                class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm">
-                <option value="">-- 选择地点 --</option>
-                <option v-for="loc in locations" :key="loc.id" :value="loc.id">{{ loc.name }}</option>
-              </select>
-              <select v-else-if="p.type === 'group'" v-model="params[p.key]"
-                class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm">
-                <option value="">-- 选择小组 --</option>
-                <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
-              </select>
-              <textarea v-else-if="p.type === 'array'" :value="arrayToText(params[p.key])"
-                @input="params[p.key] = textToArray(($event.target as HTMLTextAreaElement).value)"
-                :placeholder="p.placeholder || '每行一个值'"
-                rows="3"
-                class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm" />
-              <label v-else-if="p.type === 'bool'" class="flex items-center gap-2 cursor-pointer">
-                <input v-model="params[p.key]" type="checkbox" class="rounded border-gray-300 text-green-500 focus:ring-green-500" />
-                <span class="text-sm text-gray-700 dark:text-gray-300">{{ p.label }}</span>
-              </label>
-              <input v-else-if="p.type === 'time'" v-model="params[p.key]" type="time"
-                class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm" />
-              <input v-else v-model="params[p.key]" :type="inputType(p)" :placeholder="p.placeholder || ''"
-                class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm" />
+              <ParamField
+                v-model="params[p.key]"
+                :param="p"
+                :locations="locations"
+                :groups="groups"
+              />
             </div>
           </div>
 
           <!-- Schedule (matches task creation form) -->
           <ScheduleInput
             v-model:schedule-type="scheduleType"
-            v-model:schedule-time="scheduleTime"
-            v-model:schedule-date="scheduleDate"
-            v-model:schedule-days="scheduleDays"
-            v-model:schedule-year-day="scheduleYearDay"
+            v-model:schedule-data="scheduleData"
             class="mb-4"
           />
 

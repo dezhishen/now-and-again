@@ -7,6 +7,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useConfirm } from '@/composables/useConfirm'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import { getFamilyRoleDef } from '@/composables/useFamilyRoles'
 import { api } from '@/api/client'
 
 import DashboardView from './family/DashboardView.vue'
@@ -107,7 +108,7 @@ onMounted(async () => {
   try {
     const members = await api.get<{ user_id: string; role: string }[]>('/members')
     const me = members.find(m => m.user_id === auth.user?.id)
-    isFamilyAdmin.value = me?.role === 'owner' || me?.role === 'admin'
+    isFamilyAdmin.value = getFamilyRoleDef(me?.role).CanManage()
   } catch { /* */ }
 
   // Always ensure dashboard is the first tab (only if not already open)

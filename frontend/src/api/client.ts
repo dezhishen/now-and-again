@@ -1,6 +1,6 @@
 import type { APIResponse, ApiError, User } from '@/types'
 import { ApiRequestError } from '@/types'
-import { requestToUTC, responseToLocal } from '@/composables/timezone'
+import { getDeviceTimezone } from '@/composables/timezone'
 
 const BASE_URL = '/api'
 const TOKEN_KEY = 'na_access_token'
@@ -213,13 +213,14 @@ class ApiClient {
     const doFetch = async () => {
       const headers: Record<string, string> = {
         'Content-Type': 'application/json', Accept: 'application/json',
+        'X-Timezone': getDeviceTimezone(),
       }
       if (this.accessToken) headers['Authorization'] = `Bearer ${this.accessToken}`
       if (this.familyId) headers['X-Family-Id'] = this.familyId
 
       return fetch(`${BASE_URL}${path}`, {
         method, headers, credentials: 'include',
-        body: body ? JSON.stringify(requestToUTC(body)) : undefined,
+        body: body ? JSON.stringify(body) : undefined,
       })
     }
 
@@ -267,7 +268,7 @@ class ApiClient {
       }
       throw toApiRequestError(res.status)
     }
-    return responseToLocal(json.data) as T
+    return json.data as T
   }
 
   get<T>(path: string) { return this.request<T>('GET', path) }
@@ -276,65 +277,12 @@ class ApiClient {
   put<T>(path: string, body?: unknown) { return this.request<T>('PUT', path, body) }
   delete<T>(path: string) { return this.request<T>('DELETE', path) }
 
-  /** Same as request() but skips requestToUTC / responseToLocal timezone conversion.
-   *  Use for configuration data (templates, settings) that is not actual datetimes. */
-  private async rawRequest<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const hadToken = !!this.accessToken
-    if (this.accessToken && this.isTokenExpiringSoon(120)) {
-      await this.refreshAccessToken()
-    }
-    if (hadToken && !this.accessToken) {
-      if (!this.sessionExpiredFired) {
-        this.sessionExpiredFired = true
-        this.onSessionExpired?.()
-      }
-      throw new Error('Session expired')
-    }
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json', Accept: 'application/json',
-    }
-    if (this.accessToken) headers['Authorization'] = `Bearer ${this.accessToken}`
-    if (this.familyId) headers['X-Family-Id'] = this.familyId
-
-    let res = await fetch(`${BASE_URL}${path}`, {
-      method, headers, credentials: 'include',
-      body: body ? JSON.stringify(body) : undefined,
-    })
-
-    if (res.status === SESSION_EXPIRED_CODE && this.accessToken && path !== '/auth/refresh') {
-      const refreshed = await this.refreshAccessToken()
-      if (refreshed) {
-        res = await fetch(`${BASE_URL}${path}`, { method, headers, credentials: 'include', body: body ? JSON.stringify(body) : undefined })
-        if (res.status === SESSION_EXPIRED_CODE) {
-          this.setToken(null)
-          if (!this.sessionExpiredFired) { this.sessionExpiredFired = true; this.onSessionExpired?.() }
-          throw new Error('Session expired')
-        }
-      } else if (!this.accessToken) {
-        if (!this.sessionExpiredFired) { this.sessionExpiredFired = true; this.onSessionExpired?.() }
-        throw new Error('Session expired')
-      }
-    }
-
-    const json: APIResponse<T> = await res.json()
-    if (!json.success) {
-      if (json.error) {
-        if (json.error.code === 'FAMILY_NOT_FOUND' && !this.familyNotFoundFired) {
-          this.familyNotFoundFired = true
-          this.onFamilyNotFoundCb?.()
-        }
-        throw toApiRequestError(res.status, json.error)
-      }
-      throw toApiRequestError(res.status)
-    }
-    return json.data as T
-  }
-
-  getRaw<T>(path: string) { return this.rawRequest<T>('GET', path) }
-  postRaw<T>(path: string, body?: unknown) { return this.rawRequest<T>('POST', path, body) }
-  putRaw<T>(path: string, body?: unknown) { return this.rawRequest<T>('PUT', path, body) }
-  deleteRaw<T>(path: string) { return this.rawRequest<T>('DELETE', path) }
+  // Raw aliases are kept for call-site compatibility; all requests share the
+  // single auth/refresh/error pipeline in request().
+  getRaw<T>(path: string) { return this.request<T>('GET', path) }
+  postRaw<T>(path: string, body?: unknown) { return this.request<T>('POST', path, body) }
+  putRaw<T>(path: string, body?: unknown) { return this.request<T>('PUT', path, body) }
+  deleteRaw<T>(path: string) { return this.request<T>('DELETE', path) }
 }
 
 export const api = new ApiClient()

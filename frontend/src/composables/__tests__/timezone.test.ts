@@ -1,115 +1,79 @@
 import { describe, it, expect } from 'vitest'
 import {
-  localTimeToUTC,
-  utcTimeToLocal,
-  requestToUTC,
-  responseToLocal,
+  COMMON_TIMEZONES,
+  formatInstantInTimezone,
+  getDeviceTimezone,
+  isValidTimezone,
+  wallTimeToInstant,
 } from '../timezone'
 
-describe('localTimeToUTC', () => {
-  it('should convert local time to UTC time string', () => {
-    const result = localTimeToUTC('12:00')
-    expect(result).toMatch(/^\d{2}:\d{2}$/)
+describe('isValidTimezone', () => {
+  it('accepts IANA timezones', () => {
+    expect(isValidTimezone('Asia/Shanghai')).toBe(true)
+    expect(isValidTimezone('UTC')).toBe(true)
+    expect(isValidTimezone('America/New_York')).toBe(true)
   })
 
-  it('should handle midnight', () => {
-    const result = localTimeToUTC('00:00')
-    expect(result).toMatch(/^\d{2}:\d{2}$/)
-  })
-
-  it('should handle edge time 23:59', () => {
-    const result = localTimeToUTC('23:59')
-    expect(result).toMatch(/^\d{2}:\d{2}$/)
+  it('rejects empty, Local and unknown zones', () => {
+    expect(isValidTimezone('')).toBe(false)
+    expect(isValidTimezone('Local')).toBe(false)
+    expect(isValidTimezone('Not/AZone')).toBe(false)
   })
 })
 
-describe('utcTimeToLocal', () => {
-  it('should convert UTC time to local time string', () => {
-    const result = utcTimeToLocal('12:00')
-    expect(result).toMatch(/^\d{2}:\d{2}$/)
-  })
-
-  it('should round-trip through midnight correctly', () => {
-    const original = '00:00'
-    const utc = localTimeToUTC(original)
-    const local = utcTimeToLocal(utc)
-    // The minutes should be preserved through the round trip
-    const [, utcMin] = utc.split(':').map(Number)
-    const [, localMin] = local.split(':').map(Number)
-    expect(utcMin).toBe(localMin)
+describe('getDeviceTimezone', () => {
+  it('returns a valid IANA timezone', () => {
+    const tz = getDeviceTimezone()
+    expect(tz.length).toBeGreaterThan(0)
+    expect(isValidTimezone(tz)).toBe(true)
   })
 })
 
-describe('requestToUTC', () => {
-  it('should return null as-is', () => {
-    expect(requestToUTC(null)).toBeNull()
+describe('wallTimeToInstant', () => {
+  it('converts wall-clock time in the task timezone to UTC', () => {
+    const d = wallTimeToInstant('2026-08-15', '10:00', 'Asia/Shanghai')
+    expect(d?.toISOString()).toBe('2026-08-15T02:00:00.000Z')
   })
 
-  it('should return primitives as-is', () => {
-    expect(requestToUTC('hello')).toBe('hello')
-    expect(requestToUTC(42)).toBe(42)
+  it('handles negative UTC offsets across the date line', () => {
+    const d = wallTimeToInstant('2026-08-15', '22:00', 'America/Los_Angeles')
+    expect(d?.toISOString()).toBe('2026-08-16T05:00:00.000Z')
   })
 
-  it('should return arrays with each element converted', () => {
-    const result = requestToUTC([{ name: 'test' }, { name: 'test2' }])
-    expect(result).toEqual([{ name: 'test' }, { name: 'test2' }])
+  it('returns null for nonexistent DST local times', () => {
+    expect(wallTimeToInstant('2026-03-08', '02:30', 'America/New_York')).toBeNull()
   })
 
-  it('should convert time in schedule_data from local to UTC', () => {
-    const input = {
-      task: {
-        schedule_data: { time: '09:00', days: [1, 3, 5] },
-      },
-    }
-    const result = requestToUTC(input) as any
-    const sd = result.task.schedule_data
-    expect(sd.time).toMatch(/^\d{2}:\d{2}$/)
-    expect(sd.days).toEqual([1, 3, 5])
+  it('picks the earliest occurrence for ambiguous DST local times', () => {
+    const d = wallTimeToInstant('2026-11-01', '01:30', 'America/New_York')
+    expect(d?.toISOString()).toBe('2026-11-01T05:30:00.000Z')
   })
 
-  it('should ignore schedule_data without time field', () => {
-    const input = { schedule_data: { days: [1] } }
-    const result = requestToUTC(input) as any
-    expect(result.schedule_data.days).toEqual([1])
-    expect(result.schedule_data.time).toBeUndefined()
-  })
-
-  it('should convert date+time for one-shot schedule_data', () => {
-    const input = {
-      schedule_data: { date: '2026-08-15', time: '10:00' },
-    }
-    const result = requestToUTC(input) as any
-    expect(result.schedule_data.date).toMatch(/^\d{4}-\d{2}-\d{2}$/)
-    expect(result.schedule_data.time).toMatch(/^\d{2}:\d{2}$/)
+  it('rejects invalid calendar dates and timezones', () => {
+    expect(wallTimeToInstant('2026-02-30', '10:00', 'Asia/Shanghai')).toBeNull()
+    expect(wallTimeToInstant('2026-08-15', '10:00', 'Not/AZone')).toBeNull()
   })
 })
 
-describe('responseToLocal', () => {
-  it('should return null as-is', () => {
-    expect(responseToLocal(null)).toBeNull()
+describe('formatInstantInTimezone', () => {
+  it('formats an instant as wall time in the requested zone', () => {
+    expect(formatInstantInTimezone('2026-08-15T02:00:00Z', 'Asia/Shanghai')).toBe('2026-08-15 10:00')
+    expect(formatInstantInTimezone('2026-08-15T02:00:00Z', 'America/Los_Angeles')).toBe('2026-08-14 19:00')
   })
 
-  it('should return primitives as-is', () => {
-    expect(responseToLocal('hello')).toBe('hello')
-    expect(responseToLocal(123)).toBe(123)
+  it('converts Tokyo morning to the previous day in Los Angeles', () => {
+    // 2026-08-02 09:00 Tokyo = 2026-08-02T00:00Z = 2026-08-01 17:00 PDT
+    expect(formatInstantInTimezone('2026-08-02T00:00:00Z', 'America/Los_Angeles')).toBe('2026-08-01 17:00')
   })
+})
 
-  it('should convert time in schedule_data from UTC to local', () => {
-    const input = {
-      schedule_data: { time: '01:00', days: [2, 4] },
+describe('COMMON_TIMEZONES', () => {
+  it('contains valid unique zones including common ones', () => {
+    expect(COMMON_TIMEZONES).toContain('Asia/Shanghai')
+    expect(COMMON_TIMEZONES).toContain('UTC')
+    expect(new Set(COMMON_TIMEZONES).size).toBe(COMMON_TIMEZONES.length)
+    for (const tz of COMMON_TIMEZONES) {
+      expect(isValidTimezone(tz)).toBe(true)
     }
-    const result = responseToLocal(input) as any
-    expect(result.schedule_data.time).toMatch(/^\d{2}:\d{2}$/)
-    expect(result.schedule_data.days).toEqual([2, 4])
-  })
-
-  it('should handle nested objects with multiple schedule_data', () => {
-    const input = [
-      { schedule_data: { time: '01:00' } },
-      { schedule_data: { time: '02:00' } },
-    ]
-    const result = responseToLocal(input) as any
-    expect(result[0].schedule_data.time).toMatch(/^\d{2}:\d{2}$/)
-    expect(result[1].schedule_data.time).toMatch(/^\d{2}:\d{2}$/)
   })
 })

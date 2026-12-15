@@ -4,6 +4,12 @@ import router from './router'
 import i18n from './i18n'
 import App from './App.vue'
 import './styles/global.css'
+import { initTaskKinds } from '@/components/tasks/init'
+import { initLocationKinds } from '@/components/locations/init'
+
+// 初始化自动发现的插件注册表（任务类型 / 地点类型）
+initTaskKinds()
+initLocationKinds()
 
 const app = createApp(App)
 

@@ -1,23 +1,13 @@
 <script setup lang="ts">
 import { useI18n } from '@/i18n'
 import type { TemplateParameter } from '@/types'
+import { getParamTypeDef, getParamTypes } from '@/components/taskTemplate/paramRegistry'
 
 const { t } = useI18n()
 
 const parameters = defineModel<TemplateParameter[]>('parameters', { required: true })
 
-const typeOptions = [
-  { value: 'string', label: '文本' },
-  { value: 'int', label: '整数' },
-  { value: 'float', label: '小数' },
-  { value: 'bool', label: '布尔' },
-  { value: 'time', label: '时间' },
-  { value: 'select', label: '下拉选择' },
-  { value: 'location', label: '地点' },
-  { value: 'schedule', label: '调度' },
-  { value: 'group', label: '小组' },
-  { value: 'array', label: '数组' },
-]
+const typeOptions = getParamTypes().map(def => ({ value: def.type, label: def.editorLabel }))
 
 function slugify(text: string): string {
   const hasLatin = /[a-zA-Z]/.test(text)
@@ -72,16 +62,11 @@ if (!parameters.value) parameters.value = []
         <label class="flex items-center gap-1 text-xs"><input v-model="p.required" type="checkbox" class="rounded" /> 必填</label>
         <input v-model="p.placeholder" placeholder="占位符" class="flex-1 rounded border dark:border-gray-600 bg-white dark:bg-gray-700 px-2 py-1 text-xs" />
       </div>
-      <!-- Options for select type -->
-      <div v-if="p.type === 'select'" class="mt-2">
-        <p class="text-xs text-gray-400 mb-1">选项（每行一个，格式：label: value）</p>
-        <textarea
-          :value="(p.options || []).map((o: any) => o.label + ': ' + o.value).join('\n')"
-          @input="(e: any) => { const lines = (e.target as HTMLTextAreaElement).value.split('\n').filter(Boolean); p.options = lines.map((l: string) => { const [label, ...rest] = l.split(':'); return { label: label.trim(), value: (rest.join(':').trim() || label.trim()) } }) }"
-          rows="3"
-          class="w-full rounded border dark:border-gray-600 bg-white dark:bg-gray-700 px-2 py-1 text-xs"
-          placeholder="正常: normal&#10;异常: abnormal"></textarea>
-      </div>
+      <component
+        :is="getParamTypeDef(p.type).extraEditor"
+        v-if="getParamTypeDef(p.type).extraEditor"
+        :param="p"
+      />
     </div>
   </div>
 </template>
