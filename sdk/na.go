@@ -120,7 +120,7 @@ type NA struct {
 	Task     *client.TaskClient
 	Location *client.LocationClient
 
-	// Timezone for local↔UTC conversions. Defaults to time.Local.
+	// Timezone used for display formatting and X-Timezone. Defaults to time.Local.
 	timezone *time.Location
 
 	// Cached value: the active family ID (set via Init or SetActiveFamily).
@@ -152,7 +152,7 @@ func NewWithConfig(cfg *Config) *NA {
 	if cfg.ActiveFamilyID != "" {
 		httpClient.SetFamilyID(cfg.ActiveFamilyID)
 	}
-	return &NA{
+	na := &NA{
 		cfg:            cfg,
 		http:           httpClient,
 		User:           client.NewUserClient(httpClient),
@@ -163,6 +163,8 @@ func NewWithConfig(cfg *Config) *NA {
 		timezone:       time.Local,
 		activeFamilyID: cfg.ActiveFamilyID,
 	}
+	httpClient.SetTimezone(na.TimezoneName())
+	return na
 }
 
 // Config returns the current configuration (read-only).

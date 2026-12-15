@@ -11,19 +11,16 @@ import (
 // ─── Task CRUD (convenience wrappers with active family) ──────────
 
 // CreateTask creates a task in the active family.
-// User-supplied schedule_data times are assumed to be in the configured timezone
-// and are automatically converted to UTC before sending.
-//
-// ⚠️ For template-created tasks, use CreateTaskFromTemplate() instead.
-// Template schedule_data is already UTC from backend rendering and must NOT
-// be converted again.
+// schedule_data is sent as wall-clock values interpreted in task.Timezone;
+// when Timezone is empty the SDK's resolved timezone is used.
 func (na *NA) CreateTask(ctx context.Context, req *types.CreateTaskRequest) (*types.Task, error) {
 	fid, err := na.requireFamilyID()
 	if err != nil {
 		return nil, err
 	}
-	// Convert schedule_data times from local→UTC before sending.
-	req.Task.ScheduleData = scheduleDataToUTC(req.Task.ScheduleData, na.GetTimezone())
+	if req.Task.Timezone == "" {
+		req.Task.Timezone = na.TimezoneName()
+	}
 	return na.Task.CreateTask(ctx, fid, req)
 }
 
@@ -66,20 +63,16 @@ func (na *NA) GetTaskWithExtra(ctx context.Context, taskID string) (*types.TaskW
 }
 
 // UpdateTask updates a task.
-// User-supplied schedule_data times are assumed to be in the configured timezone
-// and are automatically converted to UTC before sending.
-//
-// ⚠️ For template-created tasks, avoid passing schedule_data through this
-// method — use the low-level na.Task.UpdateTask() to skip double-conversion.
-// Setting only GroupID/LocationID (nil schedule_data) is safe.
+// When schedule fields change, schedule_data remains wall-clock and task.Timezone
+// is filled from the SDK timezone if not explicitly provided. Name/group-only
+// updates do not touch the task timezone.
 func (na *NA) UpdateTask(ctx context.Context, taskID string, req *types.UpdateTaskRequest) (*types.Task, error) {
 	id, err := uuid.Parse(taskID)
 	if err != nil {
 		return nil, fmt.Errorf("invalid task id: %w", err)
 	}
-	// Convert schedule_data times from local→UTC before sending.
-	if req.Task != nil {
-		req.Task.ScheduleData = scheduleDataToUTC(req.Task.ScheduleData, na.GetTimezone())
+	if req.Task != nil && req.Task.Timezone == "" && (req.Task.ScheduleData != nil || req.Task.ScheduleType != "") {
+		req.Task.Timezone = na.TimezoneName()
 	}
 	return na.Task.UpdateTask(ctx, id, req)
 }

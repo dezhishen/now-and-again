@@ -1,16 +1,8 @@
 // Package sdk — Template operations.
 //
-// ⚠️ TIMEZONE POLICY: Template data is timezone-agnostic by design.
-// "早上8点" means 8 AM everywhere in the world. Templates do not carry
-// timezone semantics. Therefore:
-//
-//   - Template loading (ListTemplates, RenderTemplate) must NEVER apply
-//     timezone conversion.
-//   - CreateTaskFromTemplate must use the low-level na.Task.CreateTask()
-//     which sends schedule_data as-is (already UTC from backend rendering).
-//   - Do NOT route template-created tasks through na.CreateTask() or
-//     na.UpdateTask() for schedule_data — those wrappers apply local→UTC
-//     conversion which would double-convert template times.
+// TIMEZONE POLICY: Template schedule_data is wall-clock and timezone-agnostic
+// by design. Template rendering never applies timezone conversion; the created
+// task stores a concrete IANA timezone that interprets those wall-clock values.
 package sdk
 
 import (
@@ -86,14 +78,14 @@ func (na *NA) CreateTaskFromTemplate(ctx context.Context, code string, params ma
 	if lid, ok := td["location_id"].(string); ok {
 		req.Task.LocationID = lid
 	}
-
-	// Step 4: Create — use low-level call to skip timezone conversion.
-	// Template rendering already returns UTC times from the backend.
-	fid, err := na.requireFamilyID()
-	if err != nil {
-		return nil, err
+	if tz, ok := td["timezone"].(string); ok && isValidIANATimezone(tz) {
+		req.Task.Timezone = tz
+	} else {
+		req.Task.Timezone = na.TimezoneName()
 	}
-	return na.Task.CreateTask(ctx, fid, req)
+
+	// Step 4: Create — schedule_data stays wall-clock in task.Timezone.
+	return na.CreateTask(ctx, req)
 }
 
 // ─── Internal HTTP helpers (mirror the backend handler paths) ─────
