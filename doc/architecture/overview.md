@@ -144,7 +144,7 @@ taskkind 各类型实现细节请参考：
 
 ```
 TaskModel.OwnerKind  →  记录"当前由哪个 handler 持有编排语义"
-  - 用户直建：DB 默认 "simple"
+  - 用户直建：OwnerKind 为空，按 Task.Kind 分发
   - OwnerKind 为空或默认值时：按 Task.Kind 分发
   - OwnerKind 为非默认值时：优先分发到 OwnerKind 对应 handler
 

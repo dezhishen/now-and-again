@@ -5,28 +5,25 @@ import (
 	"gorm.io/gorm"
 )
 
-const DefaultKind = "simple"
-
-// NormalizeKind converts empty kind to the framework default.
+// NormalizeKind converts empty kind to the registered default kind.
 func NormalizeKind(kind string) string {
-	if kind == "" {
-		return DefaultKind
-	}
-	return kind
+	return defaultTaskManager.NormalizeKind(kind)
 }
 
-// IsDefaultKind reports whether a kind is empty or equal to the framework default.
+// IsDefaultKind reports whether a kind is empty or equal to the registered default kind.
 func IsDefaultKind(kind string) bool {
-	return kind == "" || kind == DefaultKind
+	return defaultTaskManager.IsDefaultKind(kind)
 }
 
 // ResolveDispatchKind returns the orchestration owner kind when available,
 // otherwise falls back to the concrete task kind.
 func ResolveDispatchKind(ownerKind, taskKind string) string {
-	if IsDefaultKind(ownerKind) {
-		return taskKind
-	}
-	return ownerKind
+	return defaultTaskManager.ResolveDispatchKind(ownerKind, taskKind)
+}
+
+// DefaultKind returns the kind registered as the framework default.
+func DefaultKind() string {
+	return defaultTaskManager.DefaultKind()
 }
 
 // ─── Operations ──────────────────────────────────────────────────
@@ -77,16 +74,9 @@ type Handler interface {
 	GetExtra(taskStorage TaskStorage, task *model.TaskModel) (any, error)
 }
 
-// Selection represents one checked item in an inspection.
-type Selection struct {
-	ItemID     string `json:"item_id"`
-	BranchID   string `json:"branch_id"`
-	ItemName   string `json:"item_name"`
-	BranchName string `json:"branch_name"`
-}
-
 type TaskManager struct {
-	registry map[string]Handler
+	registry    map[string]Handler
+	defaultKind string
 }
 
 func NewTaskManager() *TaskManager {
@@ -94,6 +84,32 @@ func NewTaskManager() *TaskManager {
 }
 
 func (tm *TaskManager) Register(h Handler) { tm.registry[h.Kind()] = h }
+
+// RegisterDefault registers a handler and marks its kind as the framework default.
+func (tm *TaskManager) RegisterDefault(h Handler) {
+	tm.Register(h)
+	tm.defaultKind = h.Kind()
+}
+
+func (tm *TaskManager) DefaultKind() string { return tm.defaultKind }
+
+func (tm *TaskManager) NormalizeKind(kind string) string {
+	if kind == "" {
+		return tm.defaultKind
+	}
+	return kind
+}
+
+func (tm *TaskManager) IsDefaultKind(kind string) bool {
+	return kind == "" || (tm.defaultKind != "" && kind == tm.defaultKind)
+}
+
+func (tm *TaskManager) ResolveDispatchKind(ownerKind, taskKind string) string {
+	if tm.IsDefaultKind(ownerKind) {
+		return taskKind
+	}
+	return ownerKind
+}
 
 func (tm *TaskManager) Get(kind string) Handler { return tm.registry[kind] }
 
@@ -111,6 +127,10 @@ var defaultTaskManager = NewTaskManager()
 
 func Register(h Handler) {
 	defaultTaskManager.Register(h)
+}
+
+func RegisterDefault(h Handler) {
+	defaultTaskManager.RegisterDefault(h)
 }
 
 func GetManager() *TaskManager {

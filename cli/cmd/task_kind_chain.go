@@ -3,7 +3,6 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/dezhishen/now-and-again/backend/pkg/taskkind"
 	"github.com/dezhishen/now-and-again/cli/internal/action"
 	"github.com/dezhishen/now-and-again/cli/internal/taskui"
 )
@@ -131,7 +130,7 @@ func printChainSteps(extra map[string]interface{}) {
 		name, _ := step["name"].(string)
 		kind, _ := step["kind"].(string)
 		if kind == "" {
-			kind = taskkind.DefaultKind
+			kind = taskui.DefaultKind()
 		}
 		fmt.Printf("  %d. %s %s  [%s]\n", i+1, kindIcon(kind), name, kind)
 	}
@@ -163,7 +162,7 @@ func printChainSummary(extra interface{}) {
 		sn, _ := step["name"].(string)
 		sk, _ := step["kind"].(string)
 		if sk == "" {
-			sk = taskkind.DefaultKind
+			sk = taskui.DefaultKind()
 		}
 		st, _ := step["schedule_type"].(string)
 		fmt.Printf("│    %d. %s %-31s │\n", i+1, kindIcon(sk), truncateStr(sn, 28))

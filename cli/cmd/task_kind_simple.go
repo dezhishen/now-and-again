@@ -5,7 +5,7 @@ import "github.com/dezhishen/now-and-again/cli/internal/taskui"
 type simpleKindUI struct{}
 
 func init() {
-	taskui.Register(&simpleKindUI{})
+	taskui.RegisterDefault(&simpleKindUI{})
 }
 
 func (simpleKindUI) Kind() string      { return "simple" }

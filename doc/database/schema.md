@@ -52,8 +52,8 @@
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `kind` | varchar(16) | 任务类型：simple / inspection / chain |
-| `owner_kind` | varchar(16) | 所有权 handler 类型（代码字段名：OwnerKind），DB 默认 `simple`。inspection 子任务=`inspection`，chain 子任务=`chain`。`CompleteTodo` 调度优先使用此字段 |
+| `kind` | varchar(16) | 插件定义的 kind（内置：simple / inspection / chain）；DB 默认空字符串，由任务类型注册表规范化 |
+| `owner_kind` | varchar(16) | 所有权 handler 类型（代码字段名：OwnerKind），DB 默认空字符串。为空时按 `kind` 分发；inspection 子任务=`inspection`，chain 子任务=`chain`。`CompleteTodo` 调度优先使用此字段 |
 | `parent_task_id` | char(36) nullable | 父任务，链式为 root→S1→S2 链表结构 |
 | `is_root` | bool | 是否为任务树根节点 |
 | `timezone` | varchar(64) | 任务 IANA 时区；`schedule_data` 的墙上时间按此解释（迁移 v2 回填旧数据） |

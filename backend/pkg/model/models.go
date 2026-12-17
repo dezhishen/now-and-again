@@ -220,11 +220,11 @@ type TaskModel struct {
 	Timezone             string           `gorm:"size:64;not null;default:''"` // concrete IANA timezone of this task
 	ScheduledAt          *time.Time       `gorm:"index"`                       // resolved UTC instant for once tasks
 	Enabled              bool             `gorm:"not null;default:true;index:idx_enabled_archived,priority:1"`
-	Kind                 string           `gorm:"size:16;not null;default:simple"` // simple | inspection (future: chain)
-	OwnerKind            string           `gorm:"size:16;not null;default:simple"` // which handler kind currently owns task orchestration
-	Duration             string           `gorm:"size:16;not null;default:''"`     // task completion duration, e.g. "2h", "30m"
-	PreviousTodoStrategy string           `gorm:"size:32;not null;default:keep"`   // strategy for handling previous pending todo when next trigger fires
-	DisplaySummary       sql.NullString   `gorm:"size:256"`                        // plugin-populated display text for list view
+	Kind                 string           `gorm:"size:16;not null;default:''"`   // plugin-defined task kind
+	OwnerKind            string           `gorm:"size:16;not null;default:''"`   // which handler kind currently owns task orchestration
+	Duration             string           `gorm:"size:16;not null;default:''"`   // task completion duration, e.g. "2h", "30m"
+	PreviousTodoStrategy string           `gorm:"size:32;not null;default:keep"` // strategy for handling previous pending todo when next trigger fires
+	DisplaySummary       sql.NullString   `gorm:"size:256"`                      // plugin-populated display text for list view
 	Archived             bool             `gorm:"not null;default:false;index:idx_enabled_archived,priority:2"`
 	LastTodoAt           *time.Time
 	ActiveTodoID         *string `gorm:"type:char(36)"` // current active (pending) todo ID, nil means none
@@ -308,7 +308,7 @@ type TaskTemplateModel struct {
 	TemplateCode string  `gorm:"index:idx_provider_template,priority:2;size:64;not null"`
 	Name         string  `gorm:"size:128;not null"`
 	Description  string  `gorm:"size:512"`
-	Kind         string  `gorm:"size:16;not null;default:simple"` // task kind selector
+	Kind         string  `gorm:"size:16;not null;default:''"` // task kind selector
 	Icon         string  `gorm:"size:32"`
 	SortOrder    int     `gorm:"not null;default:0"`
 	Enabled      bool    `gorm:"not null;default:true"`

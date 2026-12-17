@@ -46,8 +46,9 @@ type NestedInfoPrinter interface {
 
 // Registry is a thread-safe task-kind UI registry.
 type Registry struct {
-	mu  sync.RWMutex
-	uIs map[string]KindUI
+	mu          sync.RWMutex
+	uIs         map[string]KindUI
+	defaultKind string
 }
 
 func NewRegistry() *Registry {
@@ -69,6 +70,29 @@ func (r *Registry) Register(ui KindUI) {
 		panic(fmt.Sprintf("taskui: kind %q already registered", kind))
 	}
 	r.uIs[kind] = ui
+}
+
+// RegisterDefault adds a kind UI plugin and marks it as the default kind.
+func (r *Registry) RegisterDefault(ui KindUI) {
+	r.Register(ui)
+	r.mu.Lock()
+	r.defaultKind = ui.Kind()
+	r.mu.Unlock()
+}
+
+// DefaultKind returns the registered default kind, or the first kind by order.
+func (r *Registry) DefaultKind() string {
+	r.mu.RLock()
+	defaultKind := r.defaultKind
+	r.mu.RUnlock()
+	if defaultKind != "" {
+		return defaultKind
+	}
+	all := r.All()
+	if len(all) == 0 {
+		return ""
+	}
+	return all[0].Kind()
 }
 
 func (r *Registry) Get(kind string) KindUI {
@@ -98,6 +122,8 @@ func (r *Registry) All() []KindUI {
 
 var defaultRegistry = NewRegistry()
 
-func Register(ui KindUI)     { defaultRegistry.Register(ui) }
-func Get(kind string) KindUI { return defaultRegistry.Get(kind) }
-func All() []KindUI          { return defaultRegistry.All() }
+func Register(ui KindUI)        { defaultRegistry.Register(ui) }
+func RegisterDefault(ui KindUI) { defaultRegistry.RegisterDefault(ui) }
+func Get(kind string) KindUI    { return defaultRegistry.Get(kind) }
+func All() []KindUI             { return defaultRegistry.All() }
+func DefaultKind() string       { return defaultRegistry.DefaultKind() }

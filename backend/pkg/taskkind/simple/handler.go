@@ -9,7 +9,7 @@ import (
 type Handler struct{}
 
 func init() {
-	taskkind.Register(Handler{})
+	taskkind.RegisterDefault(Handler{})
 }
 
 func (Handler) Kind() string { return "simple" }
