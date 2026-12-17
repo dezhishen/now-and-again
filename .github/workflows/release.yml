@@ -116,8 +116,9 @@ jobs:
 
       - name: E2E setup
         run: |
-          cd frontend/e2e && pnpm install --frozen-lockfile
-          cd frontend/e2e && pnpm exec playwright install chromium
+          cd frontend/e2e
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install chromium
 
       - name: Run E2E tests
         run: cd frontend/e2e && pnpm exec playwright test --project=chromium
