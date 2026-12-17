@@ -120,3 +120,102 @@
 - [x] 新增任务「进阶配置」Webhook 列表编辑组件并接入任务表单。
 - [x] 家庭设置页新增家庭全局 Webhook 配置（含任务黑名单选择）。
 - [x] 补充测试并运行后端全量测试、前端 vitest/build，更新文档。
+
+---
+
+# 通知模块设计 TODO（独立模块，暂不接入任务体系）
+
+> 范围：先完成通知模块本身的设计与开发（渠道插件框架、渠道配置入库、全局/任务级通知设置、发送能力与 API）；**暂不接入任务/待办事件生命周期，也不修改任务体系触发逻辑**。
+
+## 约束与目标
+
+- 渠道是插件：公共包 `backend/pkg/notification` 定义 `Channel` 接口与注册表；新增渠道只需新增插件包并在 `backend/pkg/notification/builtin/` blank import 注册，主干服务不按具体渠道类型写 `if/switch`（开闭原则）。
+- 渠道插件自行声明配置 Schema 与校验逻辑（例如邮箱插件的 `smtp_host` / `smtp_port` / `username` / `password` / `from` / `to` 等字段），核心服务只调用接口，不硬编码邮箱字段。
+- 家庭管理员（owner/admin）设置渠道实例配置，配置持久化到数据库 `notification_channels` 表（同一家庭可配置多个渠道实例）。
+- 通知设置支持全局（家庭默认）与单独任务级，持久化到 `notification_settings` 表；任务级存在时覆盖全局，否则回退全局。
+- 通知模块提供独立发送能力（解析有效设置 → 找到渠道实例 → 调用对应渠道插件），供后续任务体系接入；本次不修改任务/待办服务。
+- 数据模型：新增 v5 迁移 `notification_channels_and_settings`，无历史数据兼容负担。
+
+## 数据模型（迁移 v5）
+
+表 `notification_channels`（`model.NotificationChannelModel`）：
+
+| 字段 | 说明 |
+|---|---|
+| `id` / `family_id` | 主键 / 家庭隔离 |
+| `name` | 渠道实例名称（展示与日志区分，空则默认插件显示名） |
+| `channel` | 渠道插件标识（如 `email`） |
+| `enabled` | 是否启用 |
+| `config` | JSON 对象，字段由对应渠道插件 Schema 定义并经插件校验 |
+| `sort_order` | 列表顺序 |
+
+表 `notification_settings`（`model.NotificationSettingModel`）：
+
+| 字段 | 说明 |
+|---|---|
+| `id` / `family_id` | 主键 / 家庭隔离 |
+| `task_id` | NULL = 家庭全局默认；非 NULL = 任务级覆盖 |
+| `enabled` | 是否启用通知 |
+| `channel_ids` | JSON 字符串数组，引用的 `notification_channels.id` 列表 |
+
+## 渠道插件接口（`backend/pkg/notification`）
+
+- `ConfigField`：配置字段元数据（key/label/type/required/default/placeholder/description/options），供 API 与后续前端动态渲染。
+- `ChannelDescriptor`：插件标识、显示名、描述、配置 Schema。
+- `Channel` 接口：`Name()`、`DisplayName()`、`Description()`、`ConfigSchema()`、`ValidateConfig(config)`、`Send(ctx, Message, config)`。
+- `Registry`：`Register` / `Get` / `All` / `Descriptors`，按名称排序；重复/空名称注册 panic。
+- 内置邮箱渠道 `backend/pkg/notification/email`：校验 SMTP 配置；使用 `net/smtp` 发送 UTF-8 纯文本邮件；测试通过可注入 sender 验证。
+
+## API（家庭上下文 `X-Family-Id`）
+
+- `GET /api/notification-channel-plugins`：列出已注册渠道插件及配置 Schema（成员可读）。
+- `GET /api/notification-channels`：列出家庭渠道实例（owner/admin）。
+- `POST /api/notification-channels`：创建渠道实例（owner/admin，校验插件存在与插件配置）。
+- `PUT /api/notification-channels/:channel_id`：更新渠道实例（owner/admin，家庭校验）。
+- `DELETE /api/notification-channels/:channel_id`：删除渠道实例（owner/admin，家庭校验）。
+- `POST /api/notification-channels/:channel_id/test`：发送测试通知（owner/admin，可传 title/content）。
+- `GET /api/notification-settings`：获取家庭全局通知设置（无记录返回 disabled 默认值）。
+- `PUT /api/notification-settings`：保存家庭全局设置（owner/admin，校验渠道 ID 属于当前家庭）。
+- `GET /api/tasks/:task_id/notification-settings`：获取任务级通知设置。
+- `PUT /api/tasks/:task_id/notification-settings`：保存任务级通知设置（任务归属当前家庭，校验渠道归属）。
+
+## 服务行为
+
+- `NotificationService`：
+  - 渠道插件描述列表直接从注册表读取，不写死渠道类型。
+  - 渠道实例 CRUD：插件校验 `ValidateConfig`；跨家庭资源 NotFound；写操作检查 owner/admin。
+  - 通知设置：全局写 owner/admin；任务级需验证任务归属；`channel_ids` 去重并校验属于当前家庭。
+  - `ResolveEffectiveSetting(familyID, taskID)`：任务级存在则使用任务级（即使 disabled 也覆盖全局）；否则回退全局；均不存在返回 nil。
+  - `Send(ctx, familyID, taskID, message)`：按有效设置逐个渠道发送，收集每个渠道结果；失败渠道返回错误但不阻断其他渠道。
+  - `TestChannel`：按渠道配置直接通过对应插件发送测试消息。
+- 邮箱插件配置校验规则：host 非空；port 1..65535；from 为合法邮箱；to 逗号/分号/空白分隔且至少一个合法邮箱；username/password 需成对提供或都为空。
+
+## 测试用例（先写）
+
+### 后端
+
+- `pkg/notification`：注册/获取/描述列表排序；重复注册 panic；插件 Schema 元数据保留。
+- `pkg/notification/email`：Schema 字段；合法/非法配置校验（host/port/from/to/凭据）；注入 sender 验证收件人、From、Subject/Content 编码及发送错误。
+- `internal/repository`：渠道 CRUD/家庭隔离；全局与任务级设置 upsert 覆盖、读取；迁移 v5 创建两张表且重复运行幂等。
+- `internal/service`：
+  - 渠道 CRUD 权限（owner/admin 可写，member forbidden）、插件不存在/配置非法、跨家庭访问拒绝、配置成功回读。
+  - 全局/任务通知设置保存、默认值、渠道 ID 去重与归属校验。
+  - `ResolveEffectiveSetting` 任务级优先/禁用覆盖/回退全局/空。
+  - `Send` 使用有效设置并调用 fake 渠道插件；多渠道路由；禁用渠道/插件失败返回结果与错误。
+  - 内置邮箱插件已注册。
+- `internal/handler`：新增路由注册；插件列表/渠道/设置接口状态与错误映射；非法 UUID 400、无权限 403。
+
+### 前端（本次不实现视觉效果，预留）
+
+- 后续在家庭设置页按 `GET /api/notification-channel-plugins` 的 Schema 动态渲染渠道配置表单，并配置全局/任务级通知设置。
+
+## 实现 TODO
+
+- [x] 设计并实现 `pkg/notification` 渠道接口、Schema、注册表与内置注册目录。
+- [x] 实现内置 `email` 渠道插件（Schema/校验/SMTP 发送）。
+- [x] 新增 `NotificationChannelModel` / `NotificationSettingModel` 及 v5 迁移、仓储。
+- [x] 新增 `types` 通知 DTO/输入与模型转换。
+- [x] 实现 `NotificationService`（渠道 CRUD、全局/任务级设置、有效设置解析、Send/TestChannel）。
+- [x] 新增 `NotificationContract`、HTTP Handler、路由与 app/services 接入。
+- [x] 编写后端测试（插件/邮箱/仓储/服务/Handler）并更新迁移测试期望。
+- [x] 更新数据库/架构/特性/路线图文档并运行后端全量测试与 vet。

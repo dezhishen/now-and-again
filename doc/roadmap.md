@@ -6,7 +6,7 @@
 
 | 模块 | 说明 |
 |------|------|
-| 🗄️ 数据模型 | 26 张表，GORM AutoMigrate |
+| 🗄️ 数据模型 | 28 张表，GORM AutoMigrate |
 | 🔐 认证体系 | JWT + Refresh Token + API Key（Scope 权限控制） |
 | 👤 用户管理 | 注册/登录/个人中心/管理员面板 |
 | 👨‍👩‍👧 家庭管理 | 创建/加入/邀请码/成员管理/审核 |
@@ -42,7 +42,7 @@
 | 🪝 Hook 体系 | 主干 Hook 框架已实现：生命周期事件、优先级排序、sync/async Runner（有界协程池）、执行日志落库；内置 `webhook`，后续可扩展 `mqtt`、`detector` 等 |
 | 🎛️ 多 Webhook 配置 | 已支持多个 Webhook（同一事件也可配置多个）存储于 `webhooks`；任务表单「进阶配置」配置任务级 Webhook；家庭设置页配置全局 Webhook 并通过黑名单排除已有任务 |
 | 🏗️ 前置基础（v1.0.x 已就绪） | CLI、Go SDK、API Key + Scope 权限体系，外部系统安全调用的基础 |
-| 📡 通知渠道（基于 Hook 扩展） | 邮件 → 企业微信 → 钉钉 → Push，逐步覆盖 |
+| 📡 通知渠道 | 通知插件框架与内置 email 渠道已完成：渠道配置入库、全局/任务级通知设置、独立 Send/Test API；后续接入任务/待办生命周期，并逐步扩展企业微信 → 钉钉 → Push |
 
 ### 实现方式
 

@@ -24,7 +24,7 @@
 │  SQLite                                  │
 └──────────────────────────────────────────┘
 
-backend/pkg/ — 公共类型、调度器、插件系统（schedule / taskkind / tasktemplate / locationkind / todopolicy / scheduler）
+backend/pkg/ — 公共类型、调度器、插件系统（schedule / taskkind / tasktemplate / locationkind / todopolicy / hook / notification / scheduler）
 ```
 
 ### 组件关系图
@@ -83,7 +83,7 @@ backend/
   cmd/server/main.go      入口
   internal/
     handler/               HTTP 处理器
-    service/               业务逻辑（user/family/task/todo/log/floorplan/ics/apikey/calendar/image/task_template）
+    service/               业务逻辑（user/family/task/todo/log/floorplan/ics/apikey/calendar/image/task_template/webhook/notification）
     repository/            数据访问 + AutoMigrate
     middleware/             JWT / API Key / Scope 鉴权
     config/                配置
@@ -96,6 +96,7 @@ backend/
     scheduler/             任务调度引擎 (按 NextOccurrence 单跳重排)
     todopolicy/            上一条待办处理策略注册表 (keep/update_time/skip/allow_multiple)
     hook/                  Hook 主干框架 (注册表/Manager/Runner/日志接口)，内置实现位于 hook/webhook
+    notification/          通知渠道插件框架 (Channel 接口 + 注册表)，内置实现位于 notification/email
     taskkind/              任务类型插件 (simple, inspection, chain)
     tasktemplate/          任务模板系统 (Provider 接口 + 内置 + HTTP 订阅)
     locationkind/          地点类型插件 (indoor)
@@ -132,6 +133,7 @@ frontend/
 | 上一条待办策略 | `pkg/todopolicy/` | 任务表单策略下拉 | keep, update_time, skip, allow_multiple |
 | ICS 鉴权类型 | `internal/service/ics_auth_*.go` | `views/family/icsAuthRegistry.ts` | api_key, basic |
 | Hook 实现 | `pkg/hook/<name>/`（内置经 `pkg/hook/builtin` 引入） | 任务表单「进阶配置」/ 家庭设置页 Webhook 编辑器 | webhook |
+| 通知渠道 | `pkg/notification/<name>/`（内置经 `pkg/notification/builtin` 引入） | 预留：按插件 Schema 动态渲染 | email |
 
 新增类型只需实现接口并注册（`init()` 自动注册），无需修改任何现有代码。
 
@@ -147,6 +149,15 @@ Hook 是主干能力（`backend/pkg/hook`），与 `taskkind` 等插件解耦；
 - **家庭全局 Webhook**：家庭设置页配置，默认对家庭全部任务生效；支持黑名单 `excluded_task_ids` 排除已有任务（命中任务 ID 或 `RootTaskID` 时跳过，任务级 Webhook 不受影响）。
 - **日志**：每次调度将 `event`、`hook`（Webhook 实例名称）、`runner`、`status`、`error`、`duration_ms` 写入 `hook_logs`（`internal/repository/hook_log_repo.go` 注入 `hook.LogStore`）。
 - **内置实现**：`pkg/hook/webhook` 按 Webhook 配置的 URL/method/headers/timeout 发送事件 JSON。
+
+### 通知渠道体系
+
+通知模块是独立于任务体系的插件化能力（暂未接入任务/待办生命周期）：
+
+- **渠道插件**：`pkg/notification` 定义 `Channel` 接口（`Name`/`DisplayName`/`ConfigSchema`/`ValidateConfig`/`Send`）和 `Registry`；插件通过 `init()` 注册，重复/空名称注册 panic，列表按名称排序。
+- **内置邮箱渠道**：`pkg/notification/email` 声明 SMTP 配置 Schema（`smtp_host`/`smtp_port`/`username`/`password`/`from`/`to`），校验配置并通过 `net/smtp` 发送 UTF-8 纯文本邮件；测试可注入 sender。
+- **家庭渠道配置**：`notification_channels` 保存家庭内多个渠道实例，由 owner/admin 维护；`notification_settings` 保存全局默认与任务级覆盖，`ResolveEffectiveSetting` 任务级优先（禁用也覆盖）→ 回退全局。
+- **独立发送**：`NotificationService.Send` 按有效设置逐个渠道调用插件并收集结果，失败不阻断其他渠道；`TestChannel` 直接按渠道配置发送测试消息。
 
 taskkind 各类型实现细节请参考：
 - [simple](../../backend/pkg/taskkind/simple/README.md)
@@ -242,6 +253,7 @@ taskkind.TaskStorage（注入给 Handler 的方法集合）
 | ICS 鉴权类型（前端） | 新增 `views/family/icsAuthTypes/<order>-<name>.ts` | `icsAuthRegistry.ts` 自动 glob |
 | CLI 任务类型 UI | 在 `cli/cmd/` 新增 `task_kind_<kind>.go`，`init()` 注册 `taskui` | 同包 `init()` 自动执行 |
 | Hook 实现 | 新增 `pkg/hook/<name>/` 实现 `hook.Handler` 并在 `pkg/hook/builtin/<name>.go` blank import | 服务层只 import `pkg/hook/builtin` |
+| 通知渠道（后端） | 新增 `pkg/notification/<name>/` 实现 `notification.Channel` 并在 `pkg/notification/builtin/<name>.go` blank import | 服务层只 import `pkg/notification/builtin`，按注册表解析插件 |
 
 - **taskkind**：`TaskManager` struct 管理 Handler 注册表；`TaskStorage` 注入复合 handler 的委托能力。
 - **tasktemplate**：`Provider` 注册表 + 可选能力接口（如 `FamilyRefreshPolicy`），服务层不按具体 Provider 类型分支。

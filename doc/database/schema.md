@@ -26,6 +26,8 @@
 | `task_logs` | 操作日志 | task_id, todo_id, status, message, log_type, operator_id |
 | `webhooks` | Webhook 配置 | family_id, task_id(NULL=家庭全局), name, enabled, url, method, headers, timeout_seconds, events, excluded_task_ids, sort_order |
 | `hook_logs` | Hook 执行日志 | family_id, task_id, todo_id, event, hook_name, runner, status, error, duration_ms |
+| `notification_channels` | 通知渠道实例 | family_id, name, channel, enabled, config, sort_order |
+| `notification_settings` | 通知设置 | family_id, task_id(NULL=家庭全局), enabled, channel_ids |
 | `chain_steps` | 任务链步骤 | task_id(root), sort_order, name, kind, group_id, location_id, child_task_id |
 | `check_items` | 巡检检查项 | task_id, name, sort_order |
 | `check_item_branches` | 检查项分支 | check_item_id, name, create_todo, branch_task_id, sort_order |
@@ -47,6 +49,8 @@
 | `api_key_models` | UNIQUE(key_hash), UNIQUE(key_prefix) |
 | `tasks` | (is_root, family_id), family_id, group_id, location_id, parent_task_id, scheduled_at |
 | `webhooks` | family_id, task_id |
+| `notification_channels` | family_id, channel |
+| `notification_settings` | family_id, task_id |
 | `locations` | family_id, floor_plan_id |
 | `task_templates` | UNIQUE(family_id, provider_code, template_code) |
 | `task_template_subscriptions` | (family_id, provider_code) |
@@ -99,6 +103,32 @@
 | `status` | varchar(16) | `success` / `failed` |
 | `error` | text | 失败信息 |
 | `duration_ms` | int | 执行耗时（毫秒） |
+
+## 通知渠道与设置
+
+通知模块由迁移 v5 `notification_channels_and_settings` 引入，包含渠道实例与通知设置两张表。渠道配置字段由 `pkg/notification` 渠道插件 Schema 动态定义，服务层不硬编码具体渠道类型。
+
+### notification_channels
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `family_id` | char(36) | 所属家庭 |
+| `name` | varchar(128) | 渠道实例展示名称（空则使用插件显示名） |
+| `channel` | varchar(64) | 渠道插件标识（如 `email`） |
+| `enabled` | bool | 是否启用 |
+| `config` | text | JSON 对象，由渠道插件 Schema 校验 |
+| `sort_order` | int | 列表顺序 |
+
+### notification_settings
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `family_id` | char(36) | 所属家庭 |
+| `task_id` | char(36) nullable | NULL=家庭全局默认；非 NULL=任务级覆盖 |
+| `enabled` | bool | 是否启用通知 |
+| `channel_ids` | text | JSON 字符串数组，引用 `notification_channels.id` |
+
+解析顺序：任务级设置存在时使用任务级（即使 `enabled=false` 也覆盖全局）→ 否则回退家庭全局设置。`Send` 按有效设置逐个渠道发送并收集结果，单个渠道失败不阻断其他渠道。
 
 ## 插件表
 
