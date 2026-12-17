@@ -101,6 +101,7 @@ func TestRouteScope_FormerlyBrokenRoutes(t *testing.T) {
 		{"DELETE", "/api/task-template-subscriptions/:id", TaskWrite},
 		{"GET", "/api/users/me/api-keys", UserRead},
 		{"PUT", "/api/groups/:group_id/join-requests", FamilyAdmin},
+		{"DELETE", "/api/groups/:group_id", FamilyWrite},
 	}
 	for _, tc := range cases {
 		if got := RouteScope(tc.method, tc.path); got != tc.want {

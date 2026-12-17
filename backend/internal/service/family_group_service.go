@@ -52,6 +52,21 @@ func (s *FamilyService) ListGroups(ctx context.Context, familyID uuid.UUID, name
 	return result, nil
 }
 
+func (s *FamilyService) DeleteGroup(ctx context.Context, groupID uuid.UUID) error {
+	g, err := s.groupInActiveFamily(ctx, groupID)
+	if err != nil {
+		return err
+	}
+	callerID := requestctx.UserID(ctx)
+	if g.CreatedBy != callerID {
+		caller, err := s.repo.FindMember(g.FamilyID, callerID)
+		if err != nil || !roleCanManage(caller.Role) {
+			return apperr.Forbidden("only group creator or family owner/admin can delete group")
+		}
+	}
+	return s.repo.DeleteGroup(groupID.String())
+}
+
 func (s *FamilyService) JoinGroup(ctx context.Context, groupID uuid.UUID) (*types.FamilyGroupMember, error) {
 	userID := requestctx.UserID(ctx)
 	if _, err := s.groupInActiveFamily(ctx, groupID); err != nil {

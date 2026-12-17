@@ -117,6 +117,7 @@ var routeScopes = map[string]string{
 	// Groups
 	"POST /api/groups":                              FamilyWrite,
 	"GET /api/groups":                               FamilyRead,
+	"DELETE /api/groups/:group_id":                  FamilyWrite,
 	"POST /api/groups/:group_id/join":               FamilyWrite,
 	"POST /api/groups/:group_id/leave":              FamilyWrite,
 	"GET /api/groups/:group_id/members":             FamilyRead,

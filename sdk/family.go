@@ -133,6 +133,15 @@ func (na *NA) ListGroups(ctx context.Context, name string) ([]types.FamilyGroup,
 	return na.Family.ListGroups(ctx, fid, name)
 }
 
+// DeleteGroup deletes a group in the active family.
+func (na *NA) DeleteGroup(ctx context.Context, groupID string) error {
+	gid, err := uuid.Parse(groupID)
+	if err != nil {
+		return fmt.Errorf("invalid group id: %w", err)
+	}
+	return na.Family.DeleteGroup(ctx, gid)
+}
+
 // JoinGroup sends a request to join a group in the active family.
 func (na *NA) JoinGroup(ctx context.Context, groupID string) (*types.FamilyGroupMember, error) {
 	gid, err := uuid.Parse(groupID)

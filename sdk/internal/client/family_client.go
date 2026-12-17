@@ -113,6 +113,10 @@ func (c *FamilyClient) ListGroups(ctx context.Context, familyID uuid.UUID, name 
 	return groups, nil
 }
 
+func (c *FamilyClient) DeleteGroup(ctx context.Context, groupID uuid.UUID) error {
+	return c.http.do("DELETE", fmt.Sprintf("/api/groups/%s", groupID), nil, nil)
+}
+
 func (c *FamilyClient) JoinGroup(ctx context.Context, groupID uuid.UUID) (*types.FamilyGroupMember, error) {
 	var m types.FamilyGroupMember
 	if err := c.http.do("POST", fmt.Sprintf("/api/groups/%s/join", groupID), nil, &m); err != nil {

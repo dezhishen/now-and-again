@@ -362,4 +362,103 @@ func TestFamilyService_GroupCrossFamilyAccess(t *testing.T) {
 	}); err == nil {
 		t.Fatal("cross-family ReviewGroupJoinRequest should fail")
 	}
+	if err := svc.DeleteGroup(otherCtx, groupID); err == nil {
+		t.Fatal("cross-family DeleteGroup should fail")
+	}
+}
+
+func TestFamilyService_DeleteGroupPermissionsAndCleanup(t *testing.T) {
+	db := newScopeTestDB(t)
+	repo := repository.NewFamilyRepo(db)
+	svc := &FamilyService{repo: repo}
+
+	familyID := uuid.New()
+	creatorID, memberID, adminID := uuid.New(), uuid.New(), uuid.New()
+	for _, m := range []repository.FamilyMemberModel{
+		{FamilyID: familyID.String(), UserID: creatorID.String(), Role: "member", Status: "active"},
+		{FamilyID: familyID.String(), UserID: memberID.String(), Role: "member", Status: "active"},
+		{FamilyID: familyID.String(), UserID: adminID.String(), Role: "admin", Status: "active"},
+	} {
+		if err := db.Create(&m).Error; err != nil {
+			t.Fatalf("seed family member: %v", err)
+		}
+	}
+
+	g := &repository.FamilyGroupModel{FamilyID: familyID.String(), Name: "g1", CreatedBy: creatorID.String()}
+	if err := repo.CreateGroup(g); err != nil {
+		t.Fatalf("create group: %v", err)
+	}
+	for _, m := range []repository.FamilyGroupMemberModel{
+		{GroupID: g.ID, UserID: creatorID.String(), Role: "owner", Status: "active"},
+		{GroupID: g.ID, UserID: memberID.String(), Role: "member", Status: "active"},
+		{GroupID: g.ID, UserID: adminID.String(), Role: "member", Status: "pending"},
+	} {
+		if err := repo.AddGroupMember(&m); err != nil {
+			t.Fatalf("seed group member: %v", err)
+		}
+	}
+
+	task := createRootTask(t, db, map[string]any{"family_id": familyID.String()})
+	if err := db.Model(&repository.TaskModel{}).Where("id = ?", task.ID).Update("group_id", g.ID).Error; err != nil {
+		t.Fatalf("assign task group: %v", err)
+	}
+	todo := createTodo(t, db, map[string]any{"family_id": familyID.String(), "task_id": task.ID})
+	if err := db.Model(&repository.TodoModel{}).Where("id = ?", todo.ID).Update("group_id", g.ID).Error; err != nil {
+		t.Fatalf("assign todo group: %v", err)
+	}
+	feed := &repository.IcsFeedModel{
+		FamilyID: familyID.String(), Name: "feed", FilterDays: 7, FilterType: "all",
+		AuthType: "api_key", AccessToken: "group-delete-token", FilterGroupID: g.ID, CreatedBy: creatorID.String(),
+	}
+	if err := db.Create(feed).Error; err != nil {
+		t.Fatalf("create ics feed: %v", err)
+	}
+
+	groupID := uuid.MustParse(g.ID)
+	if err := svc.DeleteGroup(ctxWithUserFamily(memberID.String(), familyID.String()), groupID); err == nil {
+		t.Fatal("non-creator plain member must not delete group")
+	}
+
+	if err := svc.DeleteGroup(ctxWithUserFamily(creatorID.String(), familyID.String()), groupID); err != nil {
+		t.Fatalf("creator should delete group: %v", err)
+	}
+
+	var groupCount int64
+	if err := db.Model(&repository.FamilyGroupModel{}).Where("id = ?", g.ID).Count(&groupCount).Error; err != nil || groupCount != 0 {
+		t.Fatalf("group should be deleted, count=%d err=%v", groupCount, err)
+	}
+	var memberCount int64
+	if err := db.Model(&repository.FamilyGroupMemberModel{}).Where("group_id = ?", g.ID).Count(&memberCount).Error; err != nil || memberCount != 0 {
+		t.Fatalf("group members should be deleted, count=%d err=%v", memberCount, err)
+	}
+	var taskAfter repository.TaskModel
+	if err := db.Where("id = ?", task.ID).First(&taskAfter).Error; err != nil {
+		t.Fatalf("reload task: %v", err)
+	}
+	if taskAfter.GroupID.Valid && taskAfter.GroupID.String != "" {
+		t.Fatalf("task group_id should be cleared, got %q", taskAfter.GroupID.String)
+	}
+	var todoAfter repository.TodoModel
+	if err := db.Where("id = ?", todo.ID).First(&todoAfter).Error; err != nil {
+		t.Fatalf("reload todo: %v", err)
+	}
+	if todoAfter.GroupID.Valid && todoAfter.GroupID.String != "" {
+		t.Fatalf("todo group_id should be cleared, got %q", todoAfter.GroupID.String)
+	}
+	var feedAfter repository.IcsFeedModel
+	if err := db.Where("id = ?", feed.ID).First(&feedAfter).Error; err != nil {
+		t.Fatalf("reload ics feed: %v", err)
+	}
+	if feedAfter.FilterGroupID != "" {
+		t.Fatalf("ics feed filter_group_id should be cleared, got %q", feedAfter.FilterGroupID)
+	}
+
+	// A family admin may also delete groups created by other members.
+	g2 := &repository.FamilyGroupModel{FamilyID: familyID.String(), Name: "g2", CreatedBy: memberID.String()}
+	if err := repo.CreateGroup(g2); err != nil {
+		t.Fatalf("create second group: %v", err)
+	}
+	if err := svc.DeleteGroup(ctxWithUserFamily(adminID.String(), familyID.String()), uuid.MustParse(g2.ID)); err != nil {
+		t.Fatalf("family admin should delete group: %v", err)
+	}
 }

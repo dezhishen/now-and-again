@@ -48,6 +48,7 @@ type FamilyContract interface {
 	// Family Group
 	CreateGroup(ctx context.Context, familyID uuid.UUID, req *types.CreateFamilyGroupRequest) (*types.FamilyGroup, error)
 	ListGroups(ctx context.Context, familyID uuid.UUID, name string) ([]types.FamilyGroup, error)
+	DeleteGroup(ctx context.Context, groupID uuid.UUID) error
 	JoinGroup(ctx context.Context, groupID uuid.UUID) (*types.FamilyGroupMember, error)
 	LeaveGroup(ctx context.Context, groupID uuid.UUID) error
 	ListGroupMembers(ctx context.Context, groupID uuid.UUID) ([]types.FamilyGroupMember, error)

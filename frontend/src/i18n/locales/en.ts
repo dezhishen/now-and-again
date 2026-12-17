@@ -74,6 +74,8 @@ export default {
     reject: 'Reject',
     remove: 'Remove',
     removeConfirm: 'Remove this member?',
+    delete: 'Delete',
+    deleteConfirm: 'Delete group "{name}"? Related task and todo group assignments will be cleared.',
   },
   lang: { switch: 'Switch Language', zhCN: '中文', en: 'English' },
   user: { admin: 'Admin', member: 'Member', profile: 'Profile', familyManage: 'Families', adminPanel: 'Admin Panel', logout: 'Logout' },

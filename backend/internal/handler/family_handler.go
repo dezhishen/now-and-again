@@ -261,6 +261,19 @@ func (h *FamilyHandlers) ListGroups(c *gin.Context) {
 	ok(c, groups)
 }
 
+func (h *FamilyHandlers) DeleteGroup(c *gin.Context) {
+	groupID, err := paramUUID(c, "group_id")
+	if err != nil {
+		badRequest(c, "invalid group_id")
+		return
+	}
+	if err := h.C.DeleteGroup(userCtx(c), groupID); err != nil {
+		serverError(c, err)
+		return
+	}
+	ok(c, gin.H{"message": "group deleted"})
+}
+
 func (h *FamilyHandlers) JoinGroup(c *gin.Context) {
 	groupID, err := paramUUID(c, "group_id")
 	if err != nil {

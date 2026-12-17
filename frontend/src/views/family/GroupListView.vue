@@ -120,6 +120,21 @@ async function leaveGroup(groupId: string) {
   finally { loading.value[groupId] = false }
 }
 
+async function deleteGroup(groupId: string, name: string) {
+  if (!await useConfirm(t('groups.deleteConfirm', { name }))) return
+  loading.value[groupId] = true
+  try {
+    await api.delete('/groups/' + groupId)
+    groups.value = groups.value.filter(g => g.id !== groupId)
+    delete memberCache.value[groupId]
+    if (manageGroupId.value === groupId) {
+      manageDetail.value = null
+      manageGroupId.value = ''
+    }
+  } catch (e: any) { setError(e) }
+  finally { loading.value[groupId] = false }
+}
+
 async function reviewRequest(userId: string, action: 'active' | 'rejected') {
   loading.value[userId] = true
   try {
@@ -196,6 +211,7 @@ async function removeMember(userId: string) {
           <button v-if="!isMember(g.id)" class="flex-1 btn-primary text-xs" :disabled="loading[g.id]" @click="joinGroup(g.id)">{{ t('groups.join') }}</button>
           <button v-if="isMember(g.id) && !isGroupOwnerOf(g.id)" class="flex-1 btn-secondary text-xs" :disabled="loading[g.id]" @click="leaveGroup(g.id)">{{ t('groups.leave') }}</button>
           <button v-if="isGroupAdmin(g.id)" class="flex-1 btn-secondary text-xs" :disabled="loading[g.id]" @click="openManage(g.id)">{{ t('groups.manage') }}</button>
+          <button v-if="isGroupAdmin(g.id)" class="btn-secondary text-xs text-danger" :disabled="loading[g.id]" @click="deleteGroup(g.id, g.name)">{{ t('groups.delete') }}</button>
         </div>
       </div>
     </div>

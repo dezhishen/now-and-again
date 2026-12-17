@@ -10,7 +10,7 @@
 | 🔐 认证体系 | JWT + Refresh Token + API Key（Scope 权限控制） |
 | 👤 用户管理 | 注册/登录/个人中心/管理员面板 |
 | 👨‍👩‍👧 家庭管理 | 创建/加入/邀请码/成员管理/审核 |
-| 👥 小组管理 | 创建/加入/审核/成员管理 |
+| 👥 小组管理 | 创建/加入/审核/成员管理/删除 |
 | 📍 地点管理 | 一级实体 + locationkind 插件系统(indoor)，可选关联户型图 |
 | 🏠 户型图 | 多楼层上传/Canvas绘制/地点关联 |
 | 🔧 任务调度 | Gocron 引擎，once/daily/weekly/monthly/yearly/interval |

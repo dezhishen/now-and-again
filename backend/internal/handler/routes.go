@@ -100,6 +100,7 @@ func RegisterRoutes(d RouteDeps) {
 	// Family Groups
 	familyAuth.POST("/api/groups", h.Family.CreateGroup)
 	familyAuth.GET("/api/groups", h.Family.ListGroups)
+	familyAuth.DELETE("/api/groups/:group_id", h.Family.DeleteGroup)
 	familyAuth.POST("/api/groups/:group_id/join", h.Family.JoinGroup)
 	familyAuth.POST("/api/groups/:group_id/leave", h.Family.LeaveGroup)
 	familyAuth.GET("/api/groups/:group_id/members", h.Family.ListGroupMembers)

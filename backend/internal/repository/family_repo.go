@@ -1,6 +1,10 @@
 package repository
 
-import "fmt"
+import (
+	"fmt"
+
+	"gorm.io/gorm"
+)
 
 // ─── Family CRUD ──────────────────────────────────────────────────
 
@@ -118,7 +122,22 @@ func (r *FamilyRepo) ListGroups(familyID, name string) ([]FamilyGroupModel, erro
 }
 
 func (r *FamilyRepo) DeleteGroup(id string) error {
-	return r.db.Where("id = ?", id).Delete(&FamilyGroupModel{}).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		// Remove dangling references before deleting the group itself.
+		if err := tx.Model(&TaskModel{}).Where("group_id = ?", id).Update("group_id", nil).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&TodoModel{}).Where("group_id = ?", id).Update("group_id", nil).Error; err != nil {
+			return err
+		}
+		if err := tx.Model(&IcsFeedModel{}).Where("filter_group_id = ?", id).Update("filter_group_id", "").Error; err != nil {
+			return err
+		}
+		if err := tx.Where("group_id = ?", id).Delete(&FamilyGroupMemberModel{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("id = ?", id).Delete(&FamilyGroupModel{}).Error
+	})
 }
 
 // ─── Family Group Member ──────────────────────────────────────────

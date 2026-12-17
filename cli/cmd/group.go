@@ -12,7 +12,7 @@ import (
 var groupCmd = &cobra.Command{
 	Use:   "group",
 	Short: "小组管理",
-	Long:  `创建、查看、加入和离开活跃家庭中的小组。`,
+	Long:  `创建、查看、加入、离开和删除活跃家庭中的小组。`,
 }
 
 var groupCreateCmd = &cobra.Command{
@@ -122,6 +122,37 @@ var groupLeaveCmd = &cobra.Command{
 	},
 }
 
+var groupDeleteCmd = &cobra.Command{
+	Use:   "delete",
+	Short: "删除小组（支持名称或ID）",
+	Example: `  na group delete --name "小孩"
+  na group delete --id abc123`,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := autoEnsureFamily(); err != nil {
+			return err
+		}
+		name, _ := cmd.Flags().GetString("name")
+		id, _ := cmd.Flags().GetString("id")
+		if name == "" && id == "" {
+			return fmt.Errorf("请指定 --name 或 --id")
+		}
+		gid := id
+		if gid == "" {
+			cache := resolver.NewCache()
+			var err error
+			gid, err = cache.ResolveGroupID(context.Background(), na, name)
+			if err != nil {
+				return err
+			}
+		}
+		if err := na.DeleteGroup(context.Background(), gid); err != nil {
+			return err
+		}
+		action.Println("🗑️  已删除小组")
+		return nil
+	},
+}
+
 var groupMembersCmd = &cobra.Command{
 	Use:   "members",
 	Short: "列出小组成员（支持名称或ID）",
@@ -170,6 +201,9 @@ func init() {
 	groupLeaveCmd.Flags().String("name", "", "小组名称")
 	groupLeaveCmd.Flags().String("id", "", "小组ID（完整UUID或≥3位前缀）")
 
+	groupDeleteCmd.Flags().String("name", "", "小组名称")
+	groupDeleteCmd.Flags().String("id", "", "小组ID（完整UUID或≥3位前缀）")
+
 	groupMembersCmd.Flags().String("name", "", "小组名称")
 	groupMembersCmd.Flags().String("id", "", "小组ID（完整UUID或≥3位前缀）")
 
@@ -177,5 +211,6 @@ func init() {
 	groupCmd.AddCommand(groupListCmd)
 	groupCmd.AddCommand(groupJoinCmd)
 	groupCmd.AddCommand(groupLeaveCmd)
+	groupCmd.AddCommand(groupDeleteCmd)
 	groupCmd.AddCommand(groupMembersCmd)
 }

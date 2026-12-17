@@ -78,6 +78,8 @@ export default {
     reject: '拒绝',
     remove: '移除',
     removeConfirm: '确定要移除此成员吗？',
+    delete: '删除',
+    deleteConfirm: '确定要删除小组“{name}”吗？删除后相关任务和待办的小组关联会被清除。',
   },
   lang: { switch: '切换语言', zhCN: '中文', en: 'English' },
   user: { admin: '管理员', member: '成员', profile: '个人中心', familyManage: '家庭管理', adminPanel: '管理面板', logout: '退出登录' },
