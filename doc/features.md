@@ -10,7 +10,7 @@
 | 📍 **地点独立管理** | 地点为一级实体，不强制绑定户型图，支持室内/户外等多种类型 |
 | 👥 **家庭 + 小组分工** | 任务精确指派到小组/地点，巡检分支可独立配置 |
 | 📋 **完整操作日志** | 全程记录创建/完成/跳过/巡检/跟进 |
-| 🪝 **Hook 回调体系** | 主干 Hook 框架：任务/待办生命周期事件、优先级排序、sync/async Runner（有界协程池）、任务级配置、内置 webhook、执行日志落库 |
+| 🪝 **Hook 回调体系** | 主干 Hook 框架：任务/待办生命周期事件、优先级排序、sync/async Runner（有界协程池）、任务级与家庭全局多 Webhook（支持同事件多个、黑名单排除任务）、内置 webhook、执行日志落库 |
 | 🖥️ **三入口统一** | Web (Vue 3) · CLI (Cobra) · Go SDK · RESTful API — 共享数据契约 |
 | 🤖 **AI 助手集成** | OpenClaw 等 AI 框架接入，自然语言管理家庭事务，零命令零代码 |
 | 🔐 **API Key 权限** | 细粒度 Scope (read/write/admin)，CLI 自动创建和管理 |
@@ -25,7 +25,7 @@
 | `scheduler` | 调度类型（once / daily / weekly …） | 实现调度 `Handler` + 注册 |
 | `tasktemplate` | 任务模板 Provider（YAML / HTTP 订阅） | 实现 `Provider` 接口 |
 | `locationkind` | 地点类型（indoor …） | 同 taskkind 模式 |
-| `hook` | 任务/待办生命周期回调（内置 webhook） | 实现 `hook.Handler` 并 `init()` 注册，任务通过名称+事件配置启用 |
+| `hook` | 任务/待办生命周期回调（内置 webhook） | 实现 `hook.Handler` 并 `init()` 注册；Webhook 在任务「进阶配置」或家庭设置页配置并存入 `webhooks` 表 |
 
 > 插件隔离规则：主流程只依赖公共语义（如 `OwnerKind` 分发），不依赖插件内部的 kind 值与子表结构。新增插件不会破坏已有功能。
-> Hook 属于主干能力，`taskkind` 等插件实现代码不引用 Hook；Hook 实现按事件类型列表和优先级触发，Runner 支持 `sync`/`async`（有界协程池 + 队列），每次执行写入 `hook_logs`。
+> Hook 属于主干能力，`taskkind` 等插件实现代码不引用 Hook；Hook 实现按事件类型列表和优先级触发，同一 Handler 可配置多个实例，Runner 支持 `sync`/`async`（有界协程池 + 队列），每次执行写入 `hook_logs`。Webhook 配置统一存储在 `webhooks` 表（任务级 + 家庭全局 + 黑名单）。

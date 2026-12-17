@@ -131,7 +131,7 @@ frontend/
 | 调度类型 | `pkg/schedule/`（Action 注册表） | `components/schedule/registry.ts` | once, daily, weekly, monthly, yearly, interval |
 | 上一条待办策略 | `pkg/todopolicy/` | 任务表单策略下拉 | keep, update_time, skip, allow_multiple |
 | ICS 鉴权类型 | `internal/service/ics_auth_*.go` | `views/family/icsAuthRegistry.ts` | api_key, basic |
-| Hook 实现 | `pkg/hook/<name>/`（内置经 `pkg/hook/builtin` 引入） | 任务级 `hooks` JSON 配置 | webhook |
+| Hook 实现 | `pkg/hook/<name>/`（内置经 `pkg/hook/builtin` 引入） | 任务表单「进阶配置」/ 家庭设置页 Webhook 编辑器 | webhook |
 
 新增类型只需实现接口并注册（`init()` 自动注册），无需修改任何现有代码。
 
@@ -142,9 +142,11 @@ Hook 是主干能力（`backend/pkg/hook`），与 `taskkind` 等插件解耦；
 - **事件**：`task.created` / `task.updated` / `task.deleted` / `todo.created` / `todo.completed` / `todo.skipped` / `todo.interrupted`。
 - **注册与排序**：实现 `hook.Handler`（`Name`、`Priority`、`Events`、`Runner`、`Handle`），`init()` 注册到 `hook.Registry`；按事件取列表，按 `Priority` 升序、`Name` 升序依次触发，主干不判断具体 Hook 名称。
 - **Runner**：`sync` 同步内联；`async` 使用有界协程池 + 有界队列（默认 4 workers / 64 queue），队列满返回 `ErrQueueFull`。
-- **任务配置**：`tasks.hooks` JSON 数组，可配置 Hook 名称、事件子集、Runner 覆盖及任意 config。
-- **日志**：每次调度将 `event`、`hook`、`runner`、`status`、`error`、`duration_ms` 写入 `hook_logs`（`internal/repository/hook_log_repo.go` 注入 `hook.LogStore`）。
-- **内置实现**：`pkg/hook/webhook` 按任务配置的 URL/method/headers/timeout 发送事件 JSON。
+- **多实例配置**：`webhooks` 表保存任务级与家庭级 Webhook；同一事件可配置多个实例，按提交顺序依次触发。`Manager.Fire` 支持同一 Handler 匹配多个配置实例，并按配置 `Label` 写入日志。
+- **任务级 Webhook**：任务表单「进阶配置」中配置，作用于该任务及其子任务树；任务删除并触发 `task.deleted` 后清理。
+- **家庭全局 Webhook**：家庭设置页配置，默认对家庭全部任务生效；支持黑名单 `excluded_task_ids` 排除已有任务（命中任务 ID 或 `RootTaskID` 时跳过，任务级 Webhook 不受影响）。
+- **日志**：每次调度将 `event`、`hook`（Webhook 实例名称）、`runner`、`status`、`error`、`duration_ms` 写入 `hook_logs`（`internal/repository/hook_log_repo.go` 注入 `hook.LogStore`）。
+- **内置实现**：`pkg/hook/webhook` 按 Webhook 配置的 URL/method/headers/timeout 发送事件 JSON。
 
 taskkind 各类型实现细节请参考：
 - [simple](../../backend/pkg/taskkind/simple/README.md)
