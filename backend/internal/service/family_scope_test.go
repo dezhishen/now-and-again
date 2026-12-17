@@ -38,6 +38,8 @@ func newScopeTestDB(t *testing.T) *gorm.DB {
 		&model.TaskLogModel{},
 		&model.WebhookModel{},
 		&model.HookLogModel{},
+		&model.NotificationChannelModel{},
+		&model.NotificationSettingModel{},
 		&model.ImageModel{},
 		&model.FloorPlanModel{},
 		&model.LocationModel{},

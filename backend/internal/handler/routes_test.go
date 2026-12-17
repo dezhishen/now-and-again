@@ -47,21 +47,32 @@ func TestRegisterRoutesWithDeps(t *testing.T) {
 		Location:     &LocationHandlers{},
 		TaskTemplate: &TaskTemplateHandlers{},
 		Webhook:      &WebhookHandlers{},
+		Notification: &NotificationHandlers{},
 	})
 
 	routes := router.Routes()
 	want := map[string]bool{
-		"GET /api/system/status":                      false,
-		"POST /api/tasks":                             false,
-		"GET /api/task-policies":                      false,
-		"POST /api/admin/task-template-subscriptions": false,
-		"POST /api/task-templates":                    false,
-		"GET /api/ics/:token":                         false,
-		"GET /api/task-template-subscriptions":        false,
-		"GET /api/family-webhooks":                    false,
-		"PUT /api/family-webhooks":                    false,
-		"GET /api/tasks/:task_id/webhooks":            false,
-		"PUT /api/tasks/:task_id/webhooks":            false,
+		"GET /api/system/status":                           false,
+		"POST /api/tasks":                                  false,
+		"GET /api/task-policies":                           false,
+		"POST /api/admin/task-template-subscriptions":      false,
+		"POST /api/task-templates":                         false,
+		"GET /api/ics/:token":                              false,
+		"GET /api/task-template-subscriptions":             false,
+		"GET /api/family-webhooks":                         false,
+		"PUT /api/family-webhooks":                         false,
+		"GET /api/tasks/:task_id/webhooks":                 false,
+		"PUT /api/tasks/:task_id/webhooks":                 false,
+		"GET /api/notification-channel-plugins":            false,
+		"GET /api/notification-channels":                   false,
+		"POST /api/notification-channels":                  false,
+		"PUT /api/notification-channels/:channel_id":       false,
+		"DELETE /api/notification-channels/:channel_id":    false,
+		"POST /api/notification-channels/:channel_id/test": false,
+		"GET /api/notification-settings":                   false,
+		"PUT /api/notification-settings":                   false,
+		"GET /api/tasks/:task_id/notification-settings":    false,
+		"PUT /api/tasks/:task_id/notification-settings":    false,
 	}
 	for _, r := range routes {
 		key := r.Method + " " + r.Path

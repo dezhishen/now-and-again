@@ -123,6 +123,21 @@ type WebhookContract interface {
 	ReplaceTask(ctx context.Context, taskID uuid.UUID, inputs []types.WebhookInput) ([]types.Webhook, error)
 }
 
+// ─── Notification ─────────────────────────────────────────────────
+
+type NotificationContract interface {
+	ListChannelPlugins(ctx context.Context) []types.NotificationChannelPlugin
+	ListChannels(ctx context.Context) ([]types.NotificationChannel, error)
+	CreateChannel(ctx context.Context, input types.NotificationChannelInput) (*types.NotificationChannel, error)
+	UpdateChannel(ctx context.Context, channelID string, input types.NotificationChannelInput) (*types.NotificationChannel, error)
+	DeleteChannel(ctx context.Context, channelID string) error
+	TestChannel(ctx context.Context, channelID string, input types.NotificationChannelTestRequest) (*types.NotificationSendResult, error)
+	GetFamilySetting(ctx context.Context) (*types.NotificationSetting, error)
+	PutFamilySetting(ctx context.Context, input types.NotificationSettingInput) (*types.NotificationSetting, error)
+	GetTaskSetting(ctx context.Context, taskID uuid.UUID) (*types.NotificationSetting, error)
+	PutTaskSetting(ctx context.Context, taskID uuid.UUID, input types.NotificationSettingInput) (*types.NotificationSetting, error)
+}
+
 // ─── Task Template ────────────────────────────────────────────────
 
 // TaskTemplateContract defines template operations for both admin and family scopes.
@@ -161,5 +176,6 @@ type AllContracts struct {
 	Log          LogContract
 	Calendar     CalendarContract
 	Webhook      WebhookContract
+	Notification NotificationContract
 	TaskTemplate TaskTemplateContract
 }

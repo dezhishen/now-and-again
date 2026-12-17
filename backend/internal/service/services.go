@@ -18,6 +18,7 @@ var (
 	_ contracts.LogContract          = (*LogService)(nil)
 	_ contracts.CalendarContract     = (*CalendarService)(nil)
 	_ contracts.WebhookContract      = (*WebhookService)(nil)
+	_ contracts.NotificationContract = (*NotificationService)(nil)
 	_ contracts.TaskTemplateContract = (*TaskTemplateService)(nil)
 )
 
@@ -71,7 +72,7 @@ func NewFloorPlanService(repo *repository.FloorPlanRepo, familyRepo *repository.
 
 // ─── All Contracts ────────────────────────────────────────────────
 
-func NewAllContracts(user *UserService, family *FamilyService, apiKey *ApiKeyService, floorPlan *FloorPlanService, task *TaskService, todo *TodoService, log *LogService, calendar *CalendarService, webhook *WebhookService, taskTemplate *TaskTemplateService) *contracts.AllContracts {
+func NewAllContracts(user *UserService, family *FamilyService, apiKey *ApiKeyService, floorPlan *FloorPlanService, task *TaskService, todo *TodoService, log *LogService, calendar *CalendarService, webhook *WebhookService, notification *NotificationService, taskTemplate *TaskTemplateService) *contracts.AllContracts {
 	return &contracts.AllContracts{
 		User:         user,
 		Family:       family,
@@ -83,6 +84,7 @@ func NewAllContracts(user *UserService, family *FamilyService, apiKey *ApiKeySer
 		Log:          log,
 		Calendar:     calendar,
 		Webhook:      webhook,
+		Notification: notification,
 		TaskTemplate: taskTemplate,
 	}
 }
