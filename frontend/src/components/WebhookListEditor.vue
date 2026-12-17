@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { useI18n, type I18nKey } from '@/i18n'
+import WebhookFormFields from '@/components/WebhookFormFields.vue'
 import {
-  WEBHOOK_EVENTS,
-  WEBHOOK_METHODS,
   createWebhookForm,
-  parseWebhookHeaders,
+  validateWebhookForm,
+  webhookValidationErrorKey,
   type WebhookForm,
 } from '@/composables/useWebhookForm'
 
@@ -28,146 +29,177 @@ const EVENT_LABEL_KEYS: Record<string, I18nKey> = {
   'todo.interrupted': 'webhook.eventTodoInterrupted',
 }
 
+const detailIndex = ref<number | null>(null)
+const detailIsNew = ref(false)
+const detailSnapshot = ref<WebhookForm | null>(null)
+const detailError = ref('')
+
+const currentForm = computed(() => {
+  if (detailIndex.value === null) return null
+  return props.modelValue[detailIndex.value] || null
+})
+
 function eventLabel(event: string): string {
   const key = EVENT_LABEL_KEYS[event]
   return key ? t(key) : td(event)
 }
 
+function cloneForm(form: WebhookForm): WebhookForm {
+  return {
+    ...form,
+    events: [...form.events],
+    excluded_task_ids: [...form.excluded_task_ids],
+  }
+}
+
 function add() {
+  const index = props.modelValue.length
   emit('update:modelValue', [...props.modelValue, createWebhookForm()])
+  detailIndex.value = index
+  detailIsNew.value = true
+  detailSnapshot.value = null
+  detailError.value = ''
+}
+
+function edit(index: number) {
+  const form = props.modelValue[index]
+  if (!form) return
+  detailIndex.value = index
+  detailIsNew.value = false
+  detailSnapshot.value = cloneForm(form)
+  detailError.value = ''
 }
 
 function remove(index: number) {
   emit('update:modelValue', props.modelValue.filter((_, idx) => idx !== index))
 }
 
-function update(index: number, patch: Partial<WebhookForm>) {
-  emit('update:modelValue', props.modelValue.map((item, idx) => idx === index ? { ...item, ...patch } : item))
+function updateDetail(updated: WebhookForm) {
+  if (detailIndex.value === null) return
+  emit('update:modelValue', props.modelValue.map((item, idx) => idx === detailIndex.value ? updated : item))
+  detailError.value = ''
 }
 
-function onTextInput(index: number, field: 'name' | 'url' | 'headersText', event: Event) {
-  update(index, { [field]: (event.target as HTMLInputElement | HTMLTextAreaElement).value })
+function closeDetail() {
+  detailIndex.value = null
+  detailIsNew.value = false
+  detailSnapshot.value = null
+  detailError.value = ''
 }
 
-function onMethodChange(index: number, event: Event) {
-  update(index, { method: (event.target as HTMLSelectElement).value })
+function cancelDetail() {
+  if (detailIndex.value === null) return
+  if (detailIsNew.value) {
+    emit('update:modelValue', props.modelValue.filter((_, idx) => idx !== detailIndex.value))
+  } else if (detailSnapshot.value) {
+    const restored = detailSnapshot.value
+    emit('update:modelValue', props.modelValue.map((item, idx) => idx === detailIndex.value ? restored : item))
+  }
+  closeDetail()
 }
 
-function onTimeoutInput(index: number, event: Event) {
-  update(index, { timeout_seconds: Number((event.target as HTMLInputElement).value) || 0 })
-}
-
-function onEnabledChange(index: number, event: Event) {
-  update(index, { enabled: (event.target as HTMLInputElement).checked })
-}
-
-function toggleEvent(index: number, event: string) {
-  const form = props.modelValue[index]
-  const events = form.events.includes(event)
-    ? form.events.filter(e => e !== event)
-    : [...form.events, event]
-  update(index, { events })
-}
-
-function toggleExcluded(index: number, taskId: string) {
-  const form = props.modelValue[index]
-  const excluded = form.excluded_task_ids.includes(taskId)
-    ? form.excluded_task_ids.filter(id => id !== taskId)
-    : [...form.excluded_task_ids, taskId]
-  update(index, { excluded_task_ids: excluded })
-}
-
-function headerError(form: WebhookForm): string | null {
-  return parseWebhookHeaders(form.headersText).error
+function finishDetail() {
+  const form = currentForm.value
+  if (!form) {
+    closeDetail()
+    return
+  }
+  const err = validateWebhookForm(form)
+  if (err) {
+    const key = webhookValidationErrorKey(err)
+    detailError.value = key ? t(key) : err
+    return
+  }
+  closeDetail()
 }
 </script>
 
 <template>
-  <div class="space-y-2">
-    <p v-if="modelValue.length === 0" class="text-xs text-gray-400">{{ t('webhook.empty') }}</p>
-    <div
-      v-for="(form, i) in modelValue"
-      :key="i"
-      :data-testid="`webhook-item-${i}`"
-      class="border border-gray-200 dark:border-gray-700 rounded-lg p-3 space-y-2"
-    >
-      <div class="flex items-center gap-2">
-        <input
-          :value="form.name"
-          data-testid="webhook-name"
-          class="input flex-1"
-          :placeholder="t('webhook.namePlaceholder')"
-          @input="onTextInput(i, 'name', $event)"
-        />
-        <label class="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 whitespace-nowrap">
-          <input type="checkbox" :checked="form.enabled" @change="onEnabledChange(i, $event)" />
-          {{ t('webhook.enabled') }}
-        </label>
-        <button type="button" class="text-gray-400 hover:text-danger text-sm" data-testid="webhook-remove" @click="remove(i)">✕</button>
+  <div>
+    <!-- Detail view: inline drill-down, no nested modal -->
+    <div v-if="currentForm" data-testid="webhook-detail">
+      <div class="flex items-center gap-2 mb-3">
+        <button
+          type="button"
+          class="text-xs text-gray-500 hover:text-primary transition-colors"
+          data-testid="webhook-back"
+          @click="finishDetail"
+        >
+          ← {{ t('webhook.backToList') }}
+        </button>
+        <span class="text-gray-300 dark:text-gray-600">·</span>
+        <span class="text-sm font-medium dark:text-gray-200">
+          {{ detailIsNew ? t('webhook.addTitle') : t('webhook.editTitle') }}
+        </span>
       </div>
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <input
-          :value="form.url"
-          data-testid="webhook-url"
-          class="input col-span-2"
-          placeholder="https://example.com/webhook"
-          @input="onTextInput(i, 'url', $event)"
-        />
-        <select :value="form.method" data-testid="webhook-method" class="input" @change="onMethodChange(i, $event)">
-          <option v-for="m in WEBHOOK_METHODS" :key="m" :value="m">{{ m }}</option>
-        </select>
-        <input
-          type="number"
-          min="1"
-          max="300"
-          :value="form.timeout_seconds"
-          data-testid="webhook-timeout"
-          class="input"
-          :title="t('webhook.timeoutHint')"
-          @input="onTimeoutInput(i, $event)"
-        />
-      </div>
-      <div>
-        <label class="text-xs text-gray-400 block mb-1">{{ t('webhook.headers') }}</label>
-        <textarea
-          :value="form.headersText"
-          data-testid="webhook-headers"
-          rows="2"
-          class="input font-mono text-xs"
-          :placeholder="t('webhook.headersPlaceholder')"
-          @input="onTextInput(i, 'headersText', $event)"
-        />
-        <p v-if="headerError(form)" class="text-xs text-danger mt-1">{{ headerError(form) }}</p>
-      </div>
-      <div>
-        <label class="text-xs text-gray-400 block mb-1">
-          {{ t('webhook.events') }}
-          <span class="text-gray-400">· {{ t('webhook.eventsHint') }}</span>
-        </label>
-        <div class="flex flex-wrap gap-x-3 gap-y-1">
-          <label v-for="event in WEBHOOK_EVENTS" :key="event" class="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-300">
-            <input type="checkbox" :data-testid="`webhook-event-${event}`" :checked="form.events.includes(event)" @change="toggleEvent(i, event)" />
-            <span>{{ eventLabel(event) }}</span>
-          </label>
-        </div>
-      </div>
-      <div v-if="showExcluded">
-        <label class="text-xs text-gray-400 block mb-1">{{ t('webhook.excludedTasks') }}</label>
-        <p class="text-xs text-gray-400 mb-1">{{ t('webhook.excludedTasksHint') }}</p>
-        <div v-if="tasks && tasks.length > 0" class="max-h-32 overflow-auto border border-gray-200 dark:border-gray-700 rounded p-2 space-y-1">
-          <label v-for="task in tasks" :key="task.id" class="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">
-            <input
-              type="checkbox"
-              :data-testid="`webhook-excluded-${task.id}`"
-              :checked="form.excluded_task_ids.includes(task.id)"
-              @change="toggleExcluded(i, task.id)"
-            />
-            <span class="truncate">{{ task.name }}</span>
-          </label>
-        </div>
-        <p v-else class="text-xs text-gray-400">{{ t('webhook.noTasks') }}</p>
+
+      <p v-if="detailError" class="mb-3 text-xs text-danger rounded-lg border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-900/20 px-3 py-2" data-testid="webhook-detail-error">
+        {{ detailError }}
+      </p>
+
+      <WebhookFormFields
+        :form="currentForm"
+        :tasks="tasks"
+        :show-excluded="showExcluded"
+        @update:form="updateDetail"
+      />
+
+      <div class="flex justify-end gap-2 mt-3">
+        <button type="button" class="btn-secondary text-xs" data-testid="webhook-detail-cancel" @click="cancelDetail">
+          {{ t('webhook.cancel') }}
+        </button>
+        <button type="button" class="btn-primary text-xs" data-testid="webhook-detail-done" @click="finishDetail">
+          {{ t('webhook.done') }}
+        </button>
       </div>
     </div>
-    <button type="button" class="btn-secondary text-xs" data-testid="webhook-add" @click="add">+ {{ t('webhook.add') }}</button>
+
+    <!-- List view -->
+    <div v-else class="space-y-2">
+      <p v-if="modelValue.length === 0" class="text-xs text-gray-400">{{ t('webhook.empty') }}</p>
+      <div
+        v-for="(form, i) in modelValue"
+        :key="i"
+        :data-testid="`webhook-item-${i}`"
+        class="border border-gray-200 dark:border-gray-700 rounded-lg p-2.5"
+      >
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="font-medium text-sm dark:text-gray-200 truncate">{{ form.name || 'Webhook' }}</span>
+              <span class="text-[11px] px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-300">
+                {{ form.method }}
+              </span>
+              <span class="text-[11px]" :class="form.enabled ? 'text-green-600 dark:text-green-400' : 'text-gray-400'">
+                {{ form.enabled ? t('webhook.enabled') : t('webhook.disabled') }}
+              </span>
+            </div>
+            <p class="text-xs text-gray-400 truncate mt-1" :title="form.url">{{ form.url }}</p>
+            <div class="flex flex-wrap items-center gap-1 mt-1.5">
+              <span v-if="!form.events.length" class="text-[11px] text-gray-400">{{ t('webhook.allEvents') }}</span>
+              <span
+                v-for="event in form.events"
+                :key="event"
+                class="text-[11px] px-1.5 py-0.5 rounded bg-primary/10 text-primary"
+              >
+                {{ eventLabel(event) }}
+              </span>
+              <span v-if="form.excluded_task_ids.length" class="text-[11px] text-gray-400">
+                {{ t('webhook.excludedCount', { count: form.excluded_task_ids.length }) }}
+              </span>
+            </div>
+          </div>
+          <div class="flex items-center gap-1 flex-shrink-0">
+            <button type="button" class="btn-secondary text-xs whitespace-nowrap" data-testid="webhook-edit" @click="edit(i)">
+              {{ t('webhook.edit') }}
+            </button>
+            <button type="button" class="btn-danger text-xs whitespace-nowrap" data-testid="webhook-remove" @click="remove(i)">
+              {{ t('webhook.delete') }}
+            </button>
+          </div>
+        </div>
+      </div>
+      <button type="button" class="btn-primary text-xs" data-testid="webhook-add" @click="add">+ {{ t('webhook.add') }}</button>
+    </div>
   </div>
 </template>

@@ -12,55 +12,99 @@ vi.hoisted(() => {
   Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
 })
 
+import { defineComponent, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import i18n from '@/i18n'
 import WebhookListEditor from '@/components/WebhookListEditor.vue'
-import { createWebhookForm } from '@/composables/useWebhookForm'
+import type { WebhookForm } from '@/composables/useWebhookForm'
 
-function mountEditor(props: Record<string, unknown>) {
-  return mount(WebhookListEditor, {
-    props: props as any,
-    global: { plugins: [i18n] },
+const sampleForm: WebhookForm = {
+  name: 'notify',
+  enabled: true,
+  url: 'https://example.com/hook',
+  method: 'POST',
+  headersText: '{"X-Trace":"1"}',
+  timeout_seconds: 10,
+  events: ['todo.created'],
+  excluded_task_ids: ['t1'],
+}
+
+function mountEditor(initial: WebhookForm[] = [], opts: { showExcluded?: boolean; tasks?: { id: string; name: string }[] } = {}) {
+  const state = ref<WebhookForm[]>(initial)
+  const TestHost = defineComponent({
+    components: { WebhookListEditor },
+    setup() {
+      return { value: state, showExcluded: !!opts.showExcluded, tasks: opts.tasks || [] }
+    },
+    template: `
+      <WebhookListEditor
+        v-model="value"
+        :show-excluded="showExcluded"
+        :tasks="tasks"
+      />
+    `,
   })
+  const wrapper = mount(TestHost, { global: { plugins: [i18n] } })
+  return { wrapper, state }
 }
 
 describe('WebhookListEditor', () => {
-  it('adds and removes webhook items', async () => {
-    const wrapper = mountEditor({ modelValue: [] })
+  it('shows an empty list and opens an inline detail view when adding', async () => {
+    const { wrapper, state } = mountEditor()
+    expect(wrapper.text()).toContain('暂无 Webhook')
+
     await wrapper.get('[data-testid="webhook-add"]').trigger('click')
-    const added = wrapper.emitted('update:modelValue')?.[0]?.[0] as any[]
-    expect(added).toHaveLength(1)
-    expect(added[0]).toEqual(createWebhookForm())
+    expect(state.value).toHaveLength(1)
+    expect(wrapper.find('[data-testid="webhook-detail"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('添加 Webhook')
 
-    const editWrapper = mountEditor({ modelValue: [{ ...createWebhookForm(), url: 'https://example.com' }] })
-    await editWrapper.get('[data-testid="webhook-remove"]').trigger('click')
-    expect(editWrapper.emitted('update:modelValue')?.[0]?.[0]).toEqual([])
-  })
-
-  it('updates url and toggles events', async () => {
-    const form = { ...createWebhookForm() }
-    const wrapper = mountEditor({ modelValue: [form] })
     await wrapper.get('[data-testid="webhook-url"]').setValue('https://example.com/hook')
-    const afterUrl = wrapper.emitted('update:modelValue')?.[0]?.[0] as any[]
-    expect(afterUrl[0].url).toBe('https://example.com/hook')
+    expect(state.value[0].url).toBe('https://example.com/hook')
 
-    const eventWrapper = mountEditor({ modelValue: [form] })
-    await eventWrapper.get('[data-testid="webhook-event-todo.created"]').trigger('change')
-    const afterEvent = eventWrapper.emitted('update:modelValue')?.[0]?.[0] as any[]
-    expect(afterEvent[0].events).toEqual(['todo.created'])
+    await wrapper.get('[data-testid="webhook-detail-done"]').trigger('click')
+    expect(wrapper.find('[data-testid="webhook-detail"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="webhook-item-0"]').text()).toContain('https://example.com/hook')
   })
 
-  it('shows task blacklist when enabled', async () => {
-    const form = { ...createWebhookForm(), excluded_task_ids: ['t1'] }
-    const wrapper = mountEditor({
-      modelValue: [form],
+  it('validates before leaving detail and allows cancelling a new item', async () => {
+    const { wrapper, state } = mountEditor()
+    await wrapper.get('[data-testid="webhook-add"]').trigger('click')
+    await wrapper.get('[data-testid="webhook-detail-done"]').trigger('click')
+    expect(wrapper.get('[data-testid="webhook-detail-error"]').text()).toBeTruthy()
+    expect(wrapper.find('[data-testid="webhook-detail"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="webhook-detail-cancel"]').trigger('click')
+    expect(state.value).toHaveLength(0)
+    expect(wrapper.find('[data-testid="webhook-detail"]').exists()).toBe(false)
+  })
+
+  it('edits an item inline and restores the snapshot on cancel', async () => {
+    const { wrapper, state } = mountEditor([{ ...sampleForm }], {
       showExcluded: true,
       tasks: [{ id: 't1', name: 'Task 1' }, { id: 't2', name: 'Task 2' }],
     })
-    const checkbox = wrapper.get('[data-testid="webhook-excluded-t2"]')
-    expect((checkbox.element as HTMLInputElement).checked).toBe(false)
-    await checkbox.trigger('change')
-    const updated = wrapper.emitted('update:modelValue')?.[0]?.[0] as any[]
-    expect(updated[0].excluded_task_ids).toEqual(['t1', 't2'])
+    expect(wrapper.get('[data-testid="webhook-item-0"]').text()).toContain('notify')
+    expect(wrapper.get('[data-testid="webhook-item-0"]').text()).toContain('https://example.com/hook')
+
+    await wrapper.get('[data-testid="webhook-edit"]').trigger('click')
+    expect(wrapper.find('[data-testid="webhook-detail"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('编辑 Webhook')
+
+    await wrapper.get('[data-testid="webhook-event-todo.completed"]').trigger('change')
+    expect(state.value[0].events).toEqual(['todo.created', 'todo.completed'])
+    await wrapper.get('[data-testid="webhook-excluded-t2"]').trigger('change')
+    expect(state.value[0].excluded_task_ids).toEqual(['t1', 't2'])
+
+    await wrapper.get('[data-testid="webhook-detail-cancel"]').trigger('click')
+    expect(state.value[0].events).toEqual(['todo.created'])
+    expect(state.value[0].excluded_task_ids).toEqual(['t1'])
+    expect(wrapper.find('[data-testid="webhook-detail"]').exists()).toBe(false)
+  })
+
+  it('removes items from the list', async () => {
+    const { wrapper, state } = mountEditor([{ ...sampleForm }])
+    await wrapper.get('[data-testid="webhook-remove"]').trigger('click')
+    expect(state.value).toEqual([])
+    expect(wrapper.text()).toContain('暂无 Webhook')
   })
 })

@@ -1,4 +1,5 @@
 import type { Webhook, WebhookInput } from '@/types'
+import type { I18nKey } from '@/i18n'
 
 export const WEBHOOK_EVENTS = [
   'task.created',
@@ -134,4 +135,24 @@ export function validateWebhookForms(forms: WebhookForm[]): string | null {
     if (err) return `webhook[${i}]: ${err}`
   }
   return null
+}
+
+/** Map a raw Webhook validation message to an i18n key, when known. */
+export function webhookValidationErrorKey(message: string | null | undefined): I18nKey | null {
+  if (!message) return null
+  const raw = message.replace(/^webhook\[\d+\]:\s*/, '')
+  switch (raw) {
+    case 'url is required': return 'webhook.errorUrlRequired'
+    case 'url must be a valid http/https URL': return 'webhook.errorUrlInvalid'
+    case 'method is invalid': return 'webhook.errorMethodInvalid'
+    case 'timeout_seconds must be an integer between 1 and 300': return 'webhook.errorTimeout'
+    case 'name is too long': return 'webhook.errorNameTooLong'
+    case 'headers must be valid JSON':
+    case 'headers must be a JSON object':
+      return 'webhook.errorHeaders'
+    default:
+      if (raw.startsWith('header ')) return 'webhook.errorHeaders'
+      if (raw.startsWith('unknown event')) return 'webhook.errorEvents'
+      return null
+  }
 }

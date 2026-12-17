@@ -164,13 +164,26 @@ const visibleChannels = computed(() => channels.value)
   <div data-testid="notification-channel-manager">
     <ErrorDisplay :error="error" @close="clearError" />
 
+    <div class="flex items-start justify-between gap-3 mb-3">
+      <p class="text-xs text-gray-400">{{ t('settingsPage.notificationChannelsHint') }}</p>
+      <button
+        type="button"
+        class="btn-primary text-xs whitespace-nowrap"
+        data-testid="notification-channel-add"
+        :disabled="loading || plugins.length === 0"
+        @click="openCreate"
+      >
+        + {{ t('notificationChannel.add') }}
+      </button>
+    </div>
+
     <p v-if="loading && visibleChannels.length === 0" class="text-xs text-gray-400 py-2">
       {{ t('app.loading') }}
     </p>
     <p v-else-if="visibleChannels.length === 0" class="text-xs text-gray-400 py-2">
       {{ t('notificationChannel.empty') }}
     </p>
-    <div v-else class="space-y-2 mb-3">
+    <div v-else class="space-y-2">
       <div
         v-for="channel in visibleChannels"
         :key="channel.id"
@@ -199,19 +212,19 @@ const visibleChannels = computed(() => channels.value)
             <button
               type="button"
               class="btn-secondary text-xs whitespace-nowrap"
+              data-testid="notification-channel-edit"
+              @click="openEdit(channel)"
+            >
+              {{ t('notificationChannel.edit') }}
+            </button>
+            <button
+              type="button"
+              class="btn-secondary text-xs whitespace-nowrap"
               data-testid="notification-channel-test"
               :disabled="testingId === channel.id"
               @click="testChannel(channel)"
             >
               {{ testingId === channel.id ? t('notificationChannel.testing') : t('notificationChannel.test') }}
-            </button>
-            <button
-              type="button"
-              class="btn-secondary text-xs whitespace-nowrap"
-              data-testid="notification-channel-edit"
-              @click="openEdit(channel)"
-            >
-              {{ t('notificationChannel.edit') }}
             </button>
             <button
               type="button"
@@ -225,16 +238,6 @@ const visibleChannels = computed(() => channels.value)
         </div>
       </div>
     </div>
-
-    <button
-      type="button"
-      class="btn-primary text-xs"
-      data-testid="notification-channel-add"
-      :disabled="loading || plugins.length === 0"
-      @click="openCreate"
-    >
-      + {{ t('notificationChannel.add') }}
-    </button>
 
     <NotificationChannelFormModal
       v-model:form="channelForm"

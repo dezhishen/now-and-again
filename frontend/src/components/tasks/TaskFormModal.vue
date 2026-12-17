@@ -10,7 +10,7 @@ import { buildScheduleDataForType, getScheduleTypes, isOneShotSchedule, schedule
 import ScheduleDataFields from '@/components/schedule/ScheduleDataFields.vue'
 import { COMMON_TIMEZONES, formatInstantInTimezone, getDeviceTimezone, isValidTimezone, wallTimeToInstant } from '@/composables/timezone'
 import WebhookListEditor from '@/components/WebhookListEditor.vue'
-import { formToWebhookInput, validateWebhookForms, webhooksToForms, type WebhookForm } from '@/composables/useWebhookForm'
+import { formToWebhookInput, validateWebhookForms, webhookValidationErrorKey, webhooksToForms, type WebhookForm } from '@/composables/useWebhookForm'
 import { ApiRequestError, type FamilyGroup, type Task, type TaskTemplate, type Webhook } from '@/types'
 
 const props = defineProps<{
@@ -239,7 +239,8 @@ async function saveTask() {
   const webhookError = validateWebhookForms(webhookForms.value)
   if (webhookError) {
     configTab.value = 'advanced'
-    setError(new ApiRequestError({ code: 'VALIDATION_ERROR', summary: webhookError }, 400))
+    const key = webhookValidationErrorKey(webhookError)
+    setError(new ApiRequestError({ code: 'VALIDATION_ERROR', summary: key ? t(key) : webhookError }, 400))
     return
   }
   saving.value = true
