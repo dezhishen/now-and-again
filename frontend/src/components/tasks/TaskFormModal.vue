@@ -9,7 +9,9 @@ import { getDefaultCheckItems, getTaskKinds, getFormComponent, getDefaultTaskKin
 import { buildScheduleDataForType, getScheduleTypes, isOneShotSchedule, scheduleStateFromData, applyTemplateForType } from '@/components/schedule/registry'
 import ScheduleDataFields from '@/components/schedule/ScheduleDataFields.vue'
 import { COMMON_TIMEZONES, formatInstantInTimezone, getDeviceTimezone, isValidTimezone, wallTimeToInstant } from '@/composables/timezone'
-import { ApiRequestError, type FamilyGroup, type Task, type TaskTemplate } from '@/types'
+import WebhookListEditor from '@/components/WebhookListEditor.vue'
+import { formToWebhookInput, validateWebhookForms, webhooksToForms, type WebhookForm } from '@/composables/useWebhookForm'
+import { ApiRequestError, type FamilyGroup, type Task, type TaskTemplate, type Webhook } from '@/types'
 
 const props = defineProps<{
   familyTimezone: string
@@ -34,6 +36,8 @@ const taskGroupID = ref('')
 const taskLocationID = ref('')
 const taskKind = ref(getDefaultTaskKind())
 const checkItems = ref<any[]>([])
+const webhookForms = ref<WebhookForm[]>([])
+const advancedOpen = ref(false)
 const saving = ref(false)
 
 const taskSchedule = ref('daily')
@@ -139,6 +143,8 @@ function openCreate(kind?: string) {
   taskLocationID.value = ''
   taskKind.value = kind
   checkItems.value = getDefaultCheckItems(kind) ? [...getDefaultCheckItems(kind)!] : []
+  webhookForms.value = []
+  advancedOpen.value = false
   clearError()
   open.value = true
 }
@@ -154,6 +160,8 @@ function applyTemplate(tmpl: TaskTemplate, taskDefaults: any, extraSchema: any) 
     : 'keep'
   taskGroupID.value = taskDefaults?.group_id || ''
   taskLocationID.value = taskDefaults?.location_id || ''
+  webhookForms.value = []
+  advancedOpen.value = false
   taskKind.value = tmpl.kind
   if (typeof taskDefaults?.timezone === 'string' && isValidTimezone(taskDefaults.timezone)) {
     taskTimezoneSource.value = 'custom'
@@ -200,6 +208,7 @@ async function openEdit(task: Task) {
     taskCustomTimezone.value = ''
   }
   checkItems.value = []
+  webhookForms.value = []
 
   const editKind = task.kind || getDefaultTaskKind()
   if (getFormComponent(editKind)) {
@@ -208,6 +217,10 @@ async function openEdit(task: Task) {
       checkItems.value = parseExtra(editKind, res.extra)
     } catch { /* non-critical */ }
   }
+  try {
+    const hooks = await api.get<Webhook[]>('/tasks/' + task.id + '/webhooks')
+    webhookForms.value = webhooksToForms(Array.isArray(hooks) ? hooks : [])
+  } catch { webhookForms.value = [] }
 
   open.value = true
   loadScheduleData(task.schedule_data || {})
@@ -220,6 +233,11 @@ async function saveTask() {
   const timezone = taskTimezone.value
   if (!isValidTimezone(timezone)) {
     setError(new ApiRequestError({ code: 'VALIDATION_ERROR', summary: t('taskForm.timezoneInvalid') }, 400))
+    return
+  }
+  const webhookError = validateWebhookForms(webhookForms.value)
+  if (webhookError) {
+    setError(new ApiRequestError({ code: 'VALIDATION_ERROR', summary: webhookError }, 400))
     return
   }
   saving.value = true
@@ -247,12 +265,18 @@ async function saveTask() {
     taskFields.display_summary = displaySummary
   }
 
+  const webhooksBody = { webhooks: webhookForms.value.map(formToWebhookInput) }
   try {
     if (editingTask.value) {
       await api.put('/tasks/' + editingTask.value.id, body)
+      await api.put('/tasks/' + editingTask.value.id + '/webhooks', webhooksBody)
       toast.success('任务已更新')
     } else {
-      await api.post('/tasks', body)
+      const created = await api.post<Task>('/tasks', body)
+      editingTask.value = created
+      if (webhookForms.value.length > 0) {
+        await api.put('/tasks/' + created.id + '/webhooks', webhooksBody)
+      }
       toast.success('任务已创建')
     }
     open.value = false
@@ -379,6 +403,26 @@ defineExpose({ openCreate, openEdit, applyTemplate, close })
             :groups="groups"
             :locations="locations"
           />
+          <!-- Advanced configuration -->
+          <div class="border-t dark:border-gray-700 pt-3">
+            <button
+              type="button"
+              data-testid="task-advanced-toggle"
+              class="flex items-center gap-1.5 text-sm text-gray-500 dark:text-gray-400 hover:text-primary transition-colors"
+              @click="advancedOpen = !advancedOpen"
+            >
+              <span>⚙️</span>
+              <span>{{ t('taskForm.advancedConfig') }}</span>
+              <span class="text-xs">{{ advancedOpen ? '▲' : '▼' }}</span>
+            </button>
+            <div v-if="advancedOpen" class="mt-3 space-y-2">
+              <div>
+                <label class="text-xs text-gray-400 block mb-1">{{ t('taskForm.webhooks') }}</label>
+                <p class="text-xs text-gray-400 mb-2">{{ t('taskForm.webhooksHint') }}</p>
+                <WebhookListEditor v-model="webhookForms" />
+              </div>
+            </div>
+          </div>
         </div>
         <div class="flex gap-2 px-4 py-3 border-t dark:border-gray-700">
           <button class="btn-primary flex-1" data-testid="task-submit" :disabled="saving" @click="saveTask">{{ saving ? t('app.saving') : editingTask ? '保存' : '创建' }}</button>
