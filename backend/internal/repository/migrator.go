@@ -93,6 +93,11 @@ func defaultMigrations() []Migration {
 			Name:    "webhooks_and_hook_logs",
 			Up:      migrateV4WebhooksAndHookLogs,
 		},
+		{
+			Version: 5,
+			Name:    "notification_channels_and_settings",
+			Up:      migrateV5NotificationChannelsAndSettings,
+		},
 	}
 }
 

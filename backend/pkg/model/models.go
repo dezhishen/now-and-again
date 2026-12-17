@@ -309,6 +309,34 @@ type WebhookModel struct {
 
 func (WebhookModel) TableName() string { return "webhooks" }
 
+// ─── Notification ───────────────────────────────────────────────
+
+// NotificationChannelModel stores one configured notification channel instance.
+// Channel identifies the channel plugin (e.g. "email"); Config is plugin-defined JSON.
+type NotificationChannelModel struct {
+	BaseModel
+	FamilyID  string `gorm:"index;type:char(36);not null"`
+	Name      string `gorm:"size:128;not null"`
+	Channel   string `gorm:"index;size:64;not null"`
+	Enabled   bool   `gorm:"not null;default:false"`
+	Config    string `gorm:"type:text"` // JSON object validated by the channel plugin
+	SortOrder int    `gorm:"not null;default:0"`
+}
+
+func (NotificationChannelModel) TableName() string { return "notification_channels" }
+
+// NotificationSettingModel stores notification routing settings. TaskID is nil
+// for the family-level default and non-nil for a task-level override.
+type NotificationSettingModel struct {
+	BaseModel
+	FamilyID   string  `gorm:"index;type:char(36);not null"`
+	TaskID     *string `gorm:"index;type:char(36)"`
+	Enabled    bool    `gorm:"not null;default:false"`
+	ChannelIDs string  `gorm:"type:text"` // JSON array of notification_channels.id
+}
+
+func (NotificationSettingModel) TableName() string { return "notification_settings" }
+
 // ─── ICS Feed ────────────────────────────────────────────────────
 
 type IcsFeedModel struct {

@@ -41,3 +41,6 @@ type TaskTemplateSubscriptionModel = model.TaskTemplateSubscriptionModel
 type HookLogModel = model.HookLogModel
 
 type WebhookModel = model.WebhookModel
+
+type NotificationChannelModel = model.NotificationChannelModel
+type NotificationSettingModel = model.NotificationSettingModel

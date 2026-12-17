@@ -101,6 +101,8 @@ func autoMigrateAll(db *gorm.DB) error {
 		&TaskLogModel{},
 		&HookLogModel{},
 		&WebhookModel{},
+		&NotificationChannelModel{},
+		&NotificationSettingModel{},
 		&IcsFeedModel{},
 		&TaskTemplateModel{},
 		&TaskTemplateSubscriptionModel{},
