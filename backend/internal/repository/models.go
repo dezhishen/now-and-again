@@ -37,3 +37,5 @@ type IcsFeedModel = model.IcsFeedModel
 type TaskTemplateModel = model.TaskTemplateModel
 
 type TaskTemplateSubscriptionModel = model.TaskTemplateSubscriptionModel
+
+type HookLogModel = model.HookLogModel

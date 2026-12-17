@@ -13,6 +13,7 @@ import (
 	"github.com/dezhishen/now-and-again/backend/internal/apperr"
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
 	"github.com/dezhishen/now-and-again/backend/internal/requestctx"
+	"github.com/dezhishen/now-and-again/backend/pkg/hook"
 	"github.com/dezhishen/now-and-again/backend/pkg/logger"
 	"github.com/dezhishen/now-and-again/backend/pkg/schedule"
 	"github.com/dezhishen/now-and-again/backend/pkg/taskkind"
@@ -23,6 +24,8 @@ import (
 
 	// 插件目录自动汇总所有任务类型插件；新增类型只需在 builtin 子目录新增注册文件。
 	_ "github.com/dezhishen/now-and-again/backend/pkg/taskkind/builtin"
+	// 内置 Hook 实现（webhook）自动注册。
+	_ "github.com/dezhishen/now-and-again/backend/pkg/hook/builtin"
 )
 
 type TaskService struct {
@@ -33,6 +36,7 @@ type _taskStorage struct {
 	repo        repository.TaskStore
 	uow         repository.UnitOfWork
 	taskManager *taskkind.TaskManager
+	hooks       *hook.Manager
 }
 
 // taskOrchestrator bundles the shared dependencies for TaskService and TodoService.
@@ -44,9 +48,11 @@ type taskOrchestrator struct {
 	taskStorage taskkind.TaskStorage
 	taskSched   TaskScheduler
 	clock       Clock
+	hooks       *hook.Manager
 }
 
 func newTaskOrchestrator(repo repository.TaskRepository, familyRepo familyStore) *taskOrchestrator {
+	hooks := hook.GetManager()
 	o := &taskOrchestrator{
 		repo:        repo,
 		uow:         repo,
@@ -54,8 +60,9 @@ func newTaskOrchestrator(repo repository.TaskRepository, familyRepo familyStore)
 		taskManager: taskkind.GetManager(),
 		taskSched:   defaultTaskScheduler{},
 		clock:       systemClock{},
+		hooks:       hooks,
 	}
-	o.taskStorage = &_taskStorage{repo: repo, uow: repo, taskManager: o.taskManager}
+	o.taskStorage = &_taskStorage{repo: repo, uow: repo, taskManager: o.taskManager, hooks: hooks}
 	return o
 }
 
@@ -126,8 +133,10 @@ func (s *_taskStorage) DeleteNonRootTask(taskID string) error {
 
 func (s *_taskStorage) CreateTodo(taskID string, displaySummary string) (*repository.TodoModel, error) {
 	var todo *repository.TodoModel
+	var task *repository.TaskModel
 	err := s.withinTx(func(tx repository.TaskStore) error {
-		task, err := tx.FindTaskByID(taskID)
+		var err error
+		task, err = tx.FindTaskByID(taskID)
 		if err != nil {
 			return err
 		}
@@ -168,7 +177,21 @@ func (s *_taskStorage) CreateTodo(taskID string, displaySummary string) (*reposi
 		}
 		return tx.CreateTodo(todo)
 	})
-	return todo, err
+	if err != nil {
+		return nil, err
+	}
+	if todo != nil && task != nil {
+		taskDTO := types.TaskFromModel(task)
+		todoDTO := types.TodoFromModel(todo)
+		todoDTO.Task = taskDTO
+		fireHookEvent(s.hooks, context.Background(), hook.Event{
+			Type:       hook.EventTodoCreated,
+			OccurredAt: timeutil.Now(),
+			Task:       taskDTO,
+			Todo:       todoDTO,
+		})
+	}
+	return todo, nil
 }
 
 // withinTx runs fn inside a transaction when the underlying store supports it.
@@ -312,6 +335,13 @@ func (s *TaskService) Create(ctx context.Context, familyID uuid.UUID, req *types
 	if err != nil {
 		return nil, err
 	}
+	if err := validateHookConfigs(s.hooks, req.Task.Hooks); err != nil {
+		return nil, apperr.Validation(err.Error())
+	}
+	hooksJSON, err := types.MarshalHookConfigs(req.Task.Hooks)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.KindValidation, "invalid hooks", err)
+	}
 	t := &repository.TaskModel{
 		FamilyID:             familyID.String(),
 		GroupID:              sql.NullString{String: req.Task.GroupID, Valid: req.Task.GroupID != ""},
@@ -324,6 +354,7 @@ func (s *TaskService) Create(ctx context.Context, familyID uuid.UUID, req *types
 		ScheduledAt:          scheduledAt,
 		Duration:             req.Task.Duration,
 		PreviousTodoStrategy: strategy,
+		Hooks:                hooksJSON,
 		Enabled:              true,
 		Kind:                 kind,
 		DisplaySummary:       sql.NullString{String: req.Task.DisplaySummary, Valid: req.Task.DisplaySummary != ""},
@@ -350,7 +381,9 @@ func (s *TaskService) Create(ctx context.Context, familyID uuid.UUID, req *types
 
 	s.registerToScheduler(t)
 	t, _ = s.repo.FindTaskByID(t.ID)
-	return taskModelToType(t), nil
+	result := taskModelToType(t)
+	s.fireHook(ctx, hook.Event{Type: hook.EventTaskCreated, OccurredAt: s.now(), Task: result})
+	return result, nil
 }
 
 func (s *TaskService) Trigger(ctx context.Context, taskID uuid.UUID) error {
@@ -447,6 +480,16 @@ func (s *TaskService) Update(ctx context.Context, taskID uuid.UUID, req *types.U
 			}
 			t.PreviousTodoStrategy = strategy
 		}
+		if f.Hooks != nil {
+			if err := validateHookConfigs(s.hooks, f.Hooks); err != nil {
+				return nil, apperr.Validation(err.Error())
+			}
+			hooksJSON, err := types.MarshalHookConfigs(f.Hooks)
+			if err != nil {
+				return nil, apperr.Wrap(apperr.KindValidation, "invalid hooks", err)
+			}
+			t.Hooks = hooksJSON
+		}
 	}
 	if t.PreviousTodoStrategy == "" {
 		t.PreviousTodoStrategy = todopolicy.DefaultStrategy
@@ -480,7 +523,9 @@ func (s *TaskService) Update(ctx context.Context, taskID uuid.UUID, req *types.U
 
 	s.registerToScheduler(t)
 	t, _ = s.repo.FindTaskByID(taskID.String())
-	return taskModelToType(t), nil
+	result := taskModelToType(t)
+	s.fireHook(ctx, hook.Event{Type: hook.EventTaskUpdated, OccurredAt: s.now(), Task: result})
+	return result, nil
 }
 
 // SetEnabled enables or disables a task without touching plugin-owned data.
@@ -499,7 +544,9 @@ func (s *TaskService) SetEnabled(ctx context.Context, taskID uuid.UUID, enabled 
 	}
 	s.registerToScheduler(t)
 	t, _ = s.repo.FindTaskByID(taskID.String())
-	return taskModelToType(t), nil
+	result := taskModelToType(t)
+	s.fireHook(ctx, hook.Event{Type: hook.EventTaskUpdated, OccurredAt: s.now(), Task: result})
+	return result, nil
 }
 
 func (s *TaskService) Delete(ctx context.Context, taskID uuid.UUID) error {
@@ -511,7 +558,9 @@ func (s *TaskService) Delete(ctx context.Context, taskID uuid.UUID) error {
 	if err := requireActiveFamily(ctx, task.FamilyID); err != nil {
 		return err
 	}
+	var taskDTO *types.Task
 	if task != nil {
+		taskDTO = taskModelToType(task)
 		if err := s.uow.WithinTx(func(tx repository.TaskStore) error {
 			if h := s.taskManager.Get(task.Kind); h != nil {
 				if err := h.DeleteExtra(&_taskStorage{repo: tx, taskManager: s.taskManager}, task); err != nil {
@@ -524,6 +573,9 @@ func (s *TaskService) Delete(ctx context.Context, taskID uuid.UUID) error {
 		}
 	}
 	s.taskScheduler().Unschedule(taskID.String())
+	if taskDTO != nil {
+		s.fireHook(ctx, hook.Event{Type: hook.EventTaskDeleted, OccurredAt: s.now(), Task: taskDTO})
+	}
 	return nil
 }
 

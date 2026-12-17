@@ -1,12 +1,14 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
+	"github.com/dezhishen/now-and-again/backend/pkg/hook"
 	"github.com/dezhishen/now-and-again/backend/pkg/logger"
 	"github.com/dezhishen/now-and-again/backend/pkg/schedule"
 	"github.com/dezhishen/now-and-again/backend/pkg/scheduler"
@@ -77,9 +79,28 @@ func (d *taskDispatch) createTodo(taskID, familyID string, force bool) error {
 }
 
 func (d *taskDispatch) createTodoAt(taskID, familyID string, force bool, anchorAt time.Time) error {
-	return d.o.uow.WithinTx(func(tx repository.TaskStore) error {
-		return d.createTodoWithTxAt(tx, taskID, familyID, force, anchorAt)
+	var task *repository.TaskModel
+	var todo *repository.TodoModel
+	err := d.o.uow.WithinTx(func(tx repository.TaskStore) error {
+		var err error
+		task, todo, err = d.createTodoInTx(tx, taskID, familyID, force, anchorAt)
+		return err
 	})
+	if err != nil {
+		return err
+	}
+	if todo != nil && task != nil {
+		taskDTO := types.TaskFromModel(task)
+		todoDTO := types.TodoFromModel(todo)
+		todoDTO.Task = taskDTO
+		d.o.fireHook(context.Background(), hook.Event{
+			Type:       hook.EventTodoCreated,
+			OccurredAt: d.o.now(),
+			Task:       taskDTO,
+			Todo:       todoDTO,
+		})
+	}
+	return nil
 }
 
 func (d *taskDispatch) createTodoWithTx(tx repository.TaskStore, taskID, familyID string, force bool) error {
@@ -87,11 +108,16 @@ func (d *taskDispatch) createTodoWithTx(tx repository.TaskStore, taskID, familyI
 }
 
 func (d *taskDispatch) createTodoWithTxAt(tx repository.TaskStore, taskID, familyID string, force bool, anchorAt time.Time) error {
+	_, _, err := d.createTodoInTx(tx, taskID, familyID, force, anchorAt)
+	return err
+}
+
+func (d *taskDispatch) createTodoInTx(tx repository.TaskStore, taskID, familyID string, force bool, anchorAt time.Time) (*repository.TaskModel, *repository.TodoModel, error) {
 	now := d.o.now()
 
 	task, err := tx.FindTaskByID(taskID)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
 
 	// Pre-generate ID so it can be used for active_todo_id atomic claim
@@ -115,13 +141,13 @@ func (d *taskDispatch) createTodoWithTxAt(tx repository.TaskStore, taskID, famil
 			}
 			pending, err := tx.ListPendingTodosByRootID(rootID)
 			if err != nil {
-				return err
+				return task, nil, err
 			}
 			if len(pending) > 0 {
 				strategy := todopolicy.Resolve(task.PreviousTodoStrategy)
 				if strategy == nil {
 					// No strategy registered: preserve the historical skip behavior.
-					return nil
+					return task, nil, nil
 				}
 				if task.PreviousTodoStrategy != "" && strategy.Name() != task.PreviousTodoStrategy {
 					logger.Warnf("task %s: unknown previous_todo_strategy %q, falling back to %s",
@@ -136,10 +162,10 @@ func (d *taskDispatch) createTodoWithTxAt(tx repository.TaskStore, taskID, famil
 					Now:          now,
 				}, dispatchPolicyStore{tx: tx})
 				if err != nil {
-					return err
+					return task, nil, err
 				}
 				if !decision.CreateNew {
-					return nil
+					return task, nil, nil
 				}
 			}
 		}
@@ -147,10 +173,10 @@ func (d *taskDispatch) createTodoWithTxAt(tx repository.TaskStore, taskID, famil
 		// Atomic active_todo_id claim remains the final duplicate guard.
 		ok, err := tx.SetActiveTodoID(taskID, newID)
 		if err != nil {
-			return err
+			return task, nil, err
 		}
 		if !ok {
-			return nil
+			return task, nil, nil
 		}
 	}
 
@@ -173,11 +199,14 @@ func (d *taskDispatch) createTodoWithTxAt(tx repository.TaskStore, taskID, famil
 		TaskKind:   task.Kind,
 	}
 	if err := tx.CreateTodo(todo); err != nil {
-		return err
+		return task, nil, err
 	}
 	// Log system-generated todo creation so it appears in task logs.
 	tx.CreateLog(taskID, "generated", fmt.Sprintf("系统自动生成待办: %s", task.Name))
-	return tx.UpdateLastTodoAt(taskID, now)
+	if err := tx.UpdateLastTodoAt(taskID, now); err != nil {
+		return task, todo, err
+	}
+	return task, todo, nil
 }
 
 // dispatchPolicyStore adapts the transaction-scoped TaskStore for policies.

@@ -20,6 +20,7 @@ import (
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
 	"github.com/dezhishen/now-and-again/backend/internal/service"
 	"github.com/dezhishen/now-and-again/backend/internal/webui"
+	"github.com/dezhishen/now-and-again/backend/pkg/hook"
 	"github.com/dezhishen/now-and-again/backend/pkg/logger"
 	"github.com/dezhishen/now-and-again/backend/pkg/scheduler"
 	"github.com/dezhishen/now-and-again/backend/pkg/tasktemplate/builtin"
@@ -73,6 +74,7 @@ func New(cfg *config.Config) (*App, error) {
 	imageRepo := repository.NewImageRepo(db)
 	settingsRepo := repository.NewSettingsRepo(db)
 	taskRepo := repository.NewTaskRepo(db)
+	hook.GetManager().SetLogStore(repository.NewHookLogRepo(db))
 	icsRepo := repository.NewIcsRepo(db)
 	taskTemplateRepo := repository.NewTaskTemplateRepo(db)
 

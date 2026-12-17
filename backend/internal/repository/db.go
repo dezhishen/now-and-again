@@ -99,6 +99,7 @@ func autoMigrateAll(db *gorm.DB) error {
 		&TaskModel{},
 		&TodoModel{},
 		&TaskLogModel{},
+		&HookLogModel{},
 		&IcsFeedModel{},
 		&TaskTemplateModel{},
 		&TaskTemplateSubscriptionModel{},

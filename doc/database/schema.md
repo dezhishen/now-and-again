@@ -21,9 +21,10 @@
 | `floor_plans` | 户型图 | family_id, label, image_id, is_cover, width, height |
 | `locations` | 地点（一级实体） | family_id, floor_plan_id(可选), kind, name, color |
 | `system_settings` | 系统配置 | key (PK), value |
-| `tasks` | 任务 | family_id, name, schedule_type, schedule_data, timezone, scheduled_at, enabled, kind, owner_kind, previous_todo_strategy, display_summary, group_id, location_id, parent_task_id, is_root |
+| `tasks` | 任务 | family_id, name, schedule_type, schedule_data, timezone, scheduled_at, enabled, kind, owner_kind, previous_todo_strategy, hooks, display_summary, group_id, location_id, parent_task_id, is_root |
 | `todos` | 待办事项 | task_id, family_id, location_id, status, remark, due_start, due_date |
 | `task_logs` | 操作日志 | task_id, todo_id, status, message, log_type, operator_id |
+| `hook_logs` | Hook 执行日志 | family_id, task_id, todo_id, event, hook_name, runner, status, error, duration_ms |
 | `chain_steps` | 任务链步骤 | task_id(root), sort_order, name, kind, group_id, location_id, child_task_id |
 | `check_items` | 巡检检查项 | task_id, name, sort_order |
 | `check_item_branches` | 检查项分支 | check_item_id, name, create_todo, branch_task_id, sort_order |
@@ -60,6 +61,23 @@
 | `scheduled_at` | datetime nullable | `once` 任务的权威 UTC 瞬时（由日期+时间+时区推导） |
 | `display_summary` | varchar(256) | 插件填充的列表展示文本（如 chain 的 `A→B→C`） |
 | `previous_todo_strategy` | varchar(32) | 上次待办处理策略：`keep`（保留并跳过本次生成，默认）/ `update_time`（更新时间）/ `skip`（跳过上次并生成本次）/ `allow_multiple`（允许并存）；策略通过 `init()` 注册 |
+| `hooks` | text | 任务级 Hook 配置 JSON 数组：`[{name, events?, runner?, config?}]`；`events` 为空表示订阅该 Hook 支持的全部事件 |
+
+## Hook 日志
+
+`hook_logs` 记录每次 Hook 调度结果，由 `hook.LogStore` 的数据库实现写入：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `family_id` | char(36) | 所属家庭 |
+| `task_id` | char(36) | 任务 ID |
+| `todo_id` | char(36) | 待办 ID（待办事件时填充） |
+| `event` | varchar(64) | 事件类型（如 `task.created`、`todo.completed`） |
+| `hook_name` | varchar(64) | Hook 名称 |
+| `runner` | varchar(16) | 实际使用的 Runner（`sync` / `async`） |
+| `status` | varchar(16) | `success` / `failed` |
+| `error` | text | 失败信息 |
+| `duration_ms` | int | 执行耗时（毫秒） |
 
 ## 插件表
 

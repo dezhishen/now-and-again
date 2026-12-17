@@ -224,6 +224,7 @@ type TaskModel struct {
 	OwnerKind            string           `gorm:"size:16;not null;default:''"`   // which handler kind currently owns task orchestration
 	Duration             string           `gorm:"size:16;not null;default:''"`   // task completion duration, e.g. "2h", "30m"
 	PreviousTodoStrategy string           `gorm:"size:32;not null;default:keep"` // strategy for handling previous pending todo when next trigger fires
+	Hooks                string           `gorm:"type:text"`                     // JSON array of task-level hook configs
 	DisplaySummary       sql.NullString   `gorm:"size:256"`                      // plugin-populated display text for list view
 	Archived             bool             `gorm:"not null;default:false;index:idx_enabled_archived,priority:2"`
 	LastTodoAt           *time.Time
@@ -270,6 +271,23 @@ type TaskLogModel struct {
 }
 
 func (TaskLogModel) TableName() string { return "task_logs" }
+
+// ─── Hook Log ────────────────────────────────────────────────────
+
+type HookLogModel struct {
+	BaseModel
+	FamilyID   string `gorm:"index;type:char(36);not null"`
+	TaskID     string `gorm:"index;type:char(36)"`
+	TodoID     string `gorm:"index;type:char(36)"`
+	Event      string `gorm:"index;size:64;not null"`
+	HookName   string `gorm:"index;size:64;not null"`
+	Runner     string `gorm:"size:16;not null"`
+	Status     string `gorm:"size:16;not null"`
+	Error      string `gorm:"type:text"`
+	DurationMs int64  `gorm:"not null;default:0"`
+}
+
+func (HookLogModel) TableName() string { return "hook_logs" }
 
 // ─── ICS Feed ────────────────────────────────────────────────────
 

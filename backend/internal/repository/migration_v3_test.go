@@ -38,7 +38,7 @@ func TestV3Migration_BackfillsPreviousTodoStrategy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunMigrations v3: %v", err)
 	}
-	if report.FromVersion != 2 || report.ToVersion != 3 || len(report.Applied) != 1 {
+	if report.FromVersion != 2 || report.ToVersion != 4 || len(report.Applied) != 2 {
 		t.Fatalf("unexpected report: %+v", report)
 	}
 	if report.Applied[0].Name != "task_previous_todo_strategy" {
@@ -57,7 +57,7 @@ func TestV3Migration_BackfillsPreviousTodoStrategy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second RunMigrations: %v", err)
 	}
-	if len(report2.Applied) != 0 || report2.ToVersion != 3 {
+	if len(report2.Applied) != 0 || report2.ToVersion != 4 {
 		t.Errorf("second run should be no-op: %+v", report2)
 	}
 }
