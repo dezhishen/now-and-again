@@ -224,7 +224,6 @@ type TaskModel struct {
 	OwnerKind            string           `gorm:"size:16;not null;default:''"`   // which handler kind currently owns task orchestration
 	Duration             string           `gorm:"size:16;not null;default:''"`   // task completion duration, e.g. "2h", "30m"
 	PreviousTodoStrategy string           `gorm:"size:32;not null;default:keep"` // strategy for handling previous pending todo when next trigger fires
-	Hooks                string           `gorm:"type:text"`                     // JSON array of task-level hook configs
 	DisplaySummary       sql.NullString   `gorm:"size:256"`                      // plugin-populated display text for list view
 	Archived             bool             `gorm:"not null;default:false;index:idx_enabled_archived,priority:2"`
 	LastTodoAt           *time.Time
@@ -288,6 +287,27 @@ type HookLogModel struct {
 }
 
 func (HookLogModel) TableName() string { return "hook_logs" }
+
+// ─── Webhook ────────────────────────────────────────────────────
+
+// WebhookModel stores one webhook instance. TaskID is nil for a family-level
+// global webhook and non-nil for a task-level webhook.
+type WebhookModel struct {
+	BaseModel
+	FamilyID        string  `gorm:"index;type:char(36);not null"`
+	TaskID          *string `gorm:"index;type:char(36)"`
+	Name            string  `gorm:"size:128;not null"`
+	Enabled         bool    `gorm:"not null"`
+	URL             string  `gorm:"type:text;not null"`
+	Method          string  `gorm:"size:16;not null;default:POST"`
+	Headers         string  `gorm:"type:text"` // JSON object {header: value}
+	TimeoutSeconds  int     `gorm:"not null;default:10"`
+	Events          string  `gorm:"type:text"` // JSON array; empty means all events
+	ExcludedTaskIDs string  `gorm:"type:text"` // JSON array; family-global blacklist
+	SortOrder       int     `gorm:"not null;default:0"`
+}
+
+func (WebhookModel) TableName() string { return "webhooks" }
 
 // ─── ICS Feed ────────────────────────────────────────────────────
 

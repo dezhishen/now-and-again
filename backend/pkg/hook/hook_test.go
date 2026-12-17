@@ -150,6 +150,43 @@ func TestManager_FiresInPriorityOrderAndLogs(t *testing.T) {
 	}
 }
 
+func TestManager_FiresMultipleConfigsForSameHandlerAndEvent(t *testing.T) {
+	reg := hook.NewRegistry()
+	var mu sync.Mutex
+	var calls []string
+	reg.Register(&testHandler{
+		name:     "multi",
+		priority: 1,
+		events:   hook.AllEvents(),
+		fn: func(_ context.Context, _ hook.Event, cfg map[string]any) error {
+			mu.Lock()
+			calls = append(calls, cfg["id"].(string))
+			mu.Unlock()
+			return nil
+		},
+	})
+	store := &memStore{}
+	manager := hook.NewManager(reg, hook.NewRunnerRegistry(), store)
+	configs := []types.HookConfig{
+		{Name: "multi", Label: "first", Events: []string{string(hook.EventTaskCreated)}, Config: map[string]any{"id": "first"}},
+		{Name: "multi", Label: "second", Config: map[string]any{"id": "second"}},
+		{Name: "multi", Label: "deleted-only", Events: []string{string(hook.EventTaskDeleted)}, Config: map[string]any{"id": "deleted-only"}},
+	}
+	if err := manager.Fire(context.Background(), testEvent(), configs); err != nil {
+		t.Fatalf("Fire: %v", err)
+	}
+	if len(calls) != 2 || calls[0] != "first" || calls[1] != "second" {
+		t.Fatalf("calls = %v, want [first second]", calls)
+	}
+	logs := store.snapshot()
+	if len(logs) != 2 {
+		t.Fatalf("log count = %d, want 2", len(logs))
+	}
+	if logs[0].Hook != "first" || logs[1].Hook != "second" {
+		t.Fatalf("log labels = [%s %s], want [first second]", logs[0].Hook, logs[1].Hook)
+	}
+}
+
 func TestManager_RecoversPanicAndContinues(t *testing.T) {
 	reg := hook.NewRegistry()
 	var mu sync.Mutex

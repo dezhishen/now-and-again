@@ -25,11 +25,16 @@ func newTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open test db: %v", err)
 	}
+	if sqlDB, err := db.DB(); err == nil {
+		sqlDB.SetMaxOpenConns(1)
+	}
 	// Migrate all models needed for tests
 	if err := db.AutoMigrate(
 		&model.TaskModel{},
 		&model.TodoModel{},
 		&model.TaskLogModel{},
+		&model.WebhookModel{},
+		&model.HookLogModel{},
 	); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -105,6 +110,9 @@ func createChildTask(t *testing.T, db *gorm.DB, rootID string, overrides map[str
 
 	if v, ok := overrides["name"]; ok {
 		task.Name = v.(string)
+	}
+	if v, ok := overrides["family_id"]; ok {
+		task.FamilyID = v.(string)
 	}
 	if err := db.Create(task).Error; err != nil {
 		t.Fatalf("create child task: %v", err)

@@ -37,6 +37,7 @@ type _taskStorage struct {
 	uow         repository.UnitOfWork
 	taskManager *taskkind.TaskManager
 	hooks       *hook.Manager
+	webhooks    *webhookResolver
 }
 
 // taskOrchestrator bundles the shared dependencies for TaskService and TodoService.
@@ -49,10 +50,15 @@ type taskOrchestrator struct {
 	taskSched   TaskScheduler
 	clock       Clock
 	hooks       *hook.Manager
+	webhooks    *webhookResolver
 }
 
 func newTaskOrchestrator(repo repository.TaskRepository, familyRepo familyStore) *taskOrchestrator {
 	hooks := hook.GetManager()
+	var webhooks *webhookResolver
+	if db := repo.DB(); db != nil {
+		webhooks = newWebhookResolver(repository.NewWebhookRepo(db))
+	}
 	o := &taskOrchestrator{
 		repo:        repo,
 		uow:         repo,
@@ -61,8 +67,9 @@ func newTaskOrchestrator(repo repository.TaskRepository, familyRepo familyStore)
 		taskSched:   defaultTaskScheduler{},
 		clock:       systemClock{},
 		hooks:       hooks,
+		webhooks:    webhooks,
 	}
-	o.taskStorage = &_taskStorage{repo: repo, uow: repo, taskManager: o.taskManager, hooks: hooks}
+	o.taskStorage = &_taskStorage{repo: repo, uow: repo, taskManager: o.taskManager, hooks: hooks, webhooks: webhooks}
 	return o
 }
 
@@ -184,7 +191,7 @@ func (s *_taskStorage) CreateTodo(taskID string, displaySummary string) (*reposi
 		taskDTO := types.TaskFromModel(task)
 		todoDTO := types.TodoFromModel(todo)
 		todoDTO.Task = taskDTO
-		fireHookEvent(s.hooks, context.Background(), hook.Event{
+		fireHookEvent(s.hooks, s.webhooks, context.Background(), hook.Event{
 			Type:       hook.EventTodoCreated,
 			OccurredAt: timeutil.Now(),
 			Task:       taskDTO,
@@ -335,13 +342,6 @@ func (s *TaskService) Create(ctx context.Context, familyID uuid.UUID, req *types
 	if err != nil {
 		return nil, err
 	}
-	if err := validateHookConfigs(s.hooks, req.Task.Hooks); err != nil {
-		return nil, apperr.Validation(err.Error())
-	}
-	hooksJSON, err := types.MarshalHookConfigs(req.Task.Hooks)
-	if err != nil {
-		return nil, apperr.Wrap(apperr.KindValidation, "invalid hooks", err)
-	}
 	t := &repository.TaskModel{
 		FamilyID:             familyID.String(),
 		GroupID:              sql.NullString{String: req.Task.GroupID, Valid: req.Task.GroupID != ""},
@@ -354,7 +354,6 @@ func (s *TaskService) Create(ctx context.Context, familyID uuid.UUID, req *types
 		ScheduledAt:          scheduledAt,
 		Duration:             req.Task.Duration,
 		PreviousTodoStrategy: strategy,
-		Hooks:                hooksJSON,
 		Enabled:              true,
 		Kind:                 kind,
 		DisplaySummary:       sql.NullString{String: req.Task.DisplaySummary, Valid: req.Task.DisplaySummary != ""},
@@ -370,7 +369,7 @@ func (s *TaskService) Create(ctx context.Context, familyID uuid.UUID, req *types
 		}
 		t.RootTaskID = t.ID // sync in-memory so SaveExtra sees the correct root
 		if h := s.taskManager.Get(kind); h != nil {
-			if err := h.SaveExtra(&_taskStorage{repo: tx, taskManager: s.taskManager}, t, req.Extra); err != nil {
+			if err := h.SaveExtra(&_taskStorage{repo: tx, taskManager: s.taskManager, hooks: s.hooks, webhooks: s.webhooks}, t, req.Extra); err != nil {
 				return err
 			}
 		}
@@ -480,16 +479,6 @@ func (s *TaskService) Update(ctx context.Context, taskID uuid.UUID, req *types.U
 			}
 			t.PreviousTodoStrategy = strategy
 		}
-		if f.Hooks != nil {
-			if err := validateHookConfigs(s.hooks, f.Hooks); err != nil {
-				return nil, apperr.Validation(err.Error())
-			}
-			hooksJSON, err := types.MarshalHookConfigs(f.Hooks)
-			if err != nil {
-				return nil, apperr.Wrap(apperr.KindValidation, "invalid hooks", err)
-			}
-			t.Hooks = hooksJSON
-		}
 	}
 	if t.PreviousTodoStrategy == "" {
 		t.PreviousTodoStrategy = todopolicy.DefaultStrategy
@@ -511,7 +500,7 @@ func (s *TaskService) Update(ctx context.Context, taskID uuid.UUID, req *types.U
 		// Toggling enabled or changing schedule fields should not delete/recreate plugin data.
 		if req.Extra != nil {
 			if h := s.taskManager.Get(t.Kind); h != nil {
-				if err := h.UpdateExtra(&_taskStorage{repo: tx, taskManager: s.taskManager}, t, req.Extra); err != nil {
+				if err := h.UpdateExtra(&_taskStorage{repo: tx, taskManager: s.taskManager, hooks: s.hooks, webhooks: s.webhooks}, t, req.Extra); err != nil {
 					return err
 				}
 			}
@@ -563,7 +552,7 @@ func (s *TaskService) Delete(ctx context.Context, taskID uuid.UUID) error {
 		taskDTO = taskModelToType(task)
 		if err := s.uow.WithinTx(func(tx repository.TaskStore) error {
 			if h := s.taskManager.Get(task.Kind); h != nil {
-				if err := h.DeleteExtra(&_taskStorage{repo: tx, taskManager: s.taskManager}, task); err != nil {
+				if err := h.DeleteExtra(&_taskStorage{repo: tx, taskManager: s.taskManager, hooks: s.hooks, webhooks: s.webhooks}, task); err != nil {
 					return err
 				}
 			}
@@ -575,6 +564,11 @@ func (s *TaskService) Delete(ctx context.Context, taskID uuid.UUID) error {
 	s.taskScheduler().Unschedule(taskID.String())
 	if taskDTO != nil {
 		s.fireHook(ctx, hook.Event{Type: hook.EventTaskDeleted, OccurredAt: s.now(), Task: taskDTO})
+		if s.webhooks != nil {
+			if err := s.webhooks.DeleteByTaskID(task.ID); err != nil {
+				logger.Warnf("hook: cleanup task webhooks failed: %v", err)
+			}
+		}
 	}
 	return nil
 }

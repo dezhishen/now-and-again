@@ -89,49 +89,50 @@ func (m *Manager) Fire(ctx context.Context, event Event, configs []types.HookCon
 	if len(handlers) == 0 {
 		return nil
 	}
-	configByName := make(map[string]types.HookConfig, len(configs))
-	for _, cfg := range configs {
-		configByName[cfg.Name] = cfg
-	}
-
 	var errs []error
 	for _, h := range handlers {
-		cfg, ok := configByName[h.Name()]
-		if !ok || !configAllowsEvent(cfg, event.Type) {
-			continue
-		}
-		runnerName := resolveRunnerName(cfg.Runner, h)
-		runner := m.runners.Get(runnerName)
-		if runner == nil {
-			err := fmt.Errorf("unknown hook runner: %s", runnerName)
-			m.writeLog(ctx, logEntryFrom(event, h.Name(), runnerName, err, 0))
-			errs = append(errs, fmt.Errorf("hook %s: %w", h.Name(), err))
-			continue
-		}
-
 		handler := h
-		invocationConfig := cfg
-		invocationRunner := runnerName
-		job := func(runCtx context.Context) {
-			start := time.Now()
-			var err error
-			func() {
-				defer func() {
-					if recovered := recover(); recovered != nil {
-						err = fmt.Errorf("panic: %v", recovered)
-					}
-				}()
-				err = handler.Handle(runCtx, event, invocationConfig.Config)
-			}()
-			duration := time.Since(start)
-			if err != nil {
-				logger.Warnf("hook %s failed for %s: %v", handler.Name(), event.Type, err)
+		for _, cfg := range configs {
+			if cfg.Name != handler.Name() || !configAllowsEvent(cfg, event.Type) {
+				continue
 			}
-			m.writeLog(runCtx, logEntryFrom(event, handler.Name(), invocationRunner, err, duration))
-		}
-		if err := runner.Run(ctx, job); err != nil {
-			m.writeLog(ctx, logEntryFrom(event, handler.Name(), runnerName, err, 0))
-			errs = append(errs, fmt.Errorf("hook %s: %w", h.Name(), err))
+			logName := cfg.Label
+			if logName == "" {
+				logName = handler.Name()
+			}
+			runnerName := resolveRunnerName(cfg.Runner, handler)
+			runner := m.runners.Get(runnerName)
+			if runner == nil {
+				err := fmt.Errorf("unknown hook runner: %s", runnerName)
+				m.writeLog(ctx, logEntryFrom(event, logName, runnerName, err, 0))
+				errs = append(errs, fmt.Errorf("hook %s: %w", logName, err))
+				continue
+			}
+
+			invocationConfig := cfg
+			invocationRunner := runnerName
+			invocationName := logName
+			job := func(runCtx context.Context) {
+				start := time.Now()
+				var err error
+				func() {
+					defer func() {
+						if recovered := recover(); recovered != nil {
+							err = fmt.Errorf("panic: %v", recovered)
+						}
+					}()
+					err = handler.Handle(runCtx, event, invocationConfig.Config)
+				}()
+				duration := time.Since(start)
+				if err != nil {
+					logger.Warnf("hook %s failed for %s: %v", invocationName, event.Type, err)
+				}
+				m.writeLog(runCtx, logEntryFrom(event, invocationName, invocationRunner, err, duration))
+			}
+			if err := runner.Run(ctx, job); err != nil {
+				m.writeLog(ctx, logEntryFrom(event, invocationName, runnerName, err, 0))
+				errs = append(errs, fmt.Errorf("hook %s: %w", invocationName, err))
+			}
 		}
 	}
 	return errors.Join(errs...)

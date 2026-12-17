@@ -114,6 +114,15 @@ type CalendarContract interface {
 	GetCalendar(ctx context.Context, year, month int, groupID string) (any, error)
 }
 
+// ─── Webhook ──────────────────────────────────────────────────────
+
+type WebhookContract interface {
+	ListFamily(ctx context.Context) ([]types.Webhook, error)
+	ReplaceFamily(ctx context.Context, inputs []types.WebhookInput) ([]types.Webhook, error)
+	ListTask(ctx context.Context, taskID uuid.UUID) ([]types.Webhook, error)
+	ReplaceTask(ctx context.Context, taskID uuid.UUID, inputs []types.WebhookInput) ([]types.Webhook, error)
+}
+
 // ─── Task Template ────────────────────────────────────────────────
 
 // TaskTemplateContract defines template operations for both admin and family scopes.
@@ -151,5 +160,6 @@ type AllContracts struct {
 	Todo         TodoContract
 	Log          LogContract
 	Calendar     CalendarContract
+	Webhook      WebhookContract
 	TaskTemplate TaskTemplateContract
 }

@@ -4,6 +4,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
 )
 
@@ -53,6 +55,8 @@ type stubTaskRepository struct {
 	store        *stubTaskStore
 	withinTxUsed bool
 }
+
+func (s *stubTaskRepository) DB() *gorm.DB { return nil }
 
 func (s *stubTaskRepository) WithinTx(fn func(tx repository.TaskStore) error) error {
 	s.withinTxUsed = true

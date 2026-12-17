@@ -39,3 +39,5 @@ type TaskTemplateModel = model.TaskTemplateModel
 type TaskTemplateSubscriptionModel = model.TaskTemplateSubscriptionModel
 
 type HookLogModel = model.HookLogModel
+
+type WebhookModel = model.WebhookModel

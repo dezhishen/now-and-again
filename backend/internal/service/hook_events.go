@@ -15,21 +15,26 @@ var todoStatusHookEvents = map[types.TodoStatus]hook.EventType{
 }
 
 func (o *taskOrchestrator) fireHook(ctx context.Context, event hook.Event) {
-	fireHookEvent(o.hooks, ctx, event)
+	fireHookEvent(o.hooks, o.webhooks, ctx, event)
 }
 
-func fireHookEvent(manager *hook.Manager, ctx context.Context, event hook.Event) {
-	if manager == nil || event.Task == nil || len(event.Task.Hooks) == 0 {
+func fireHookEvent(manager *hook.Manager, resolver *webhookResolver, ctx context.Context, event hook.Event) {
+	if manager == nil || event.Task == nil {
 		return
 	}
-	if err := manager.Fire(ctx, event, event.Task.Hooks); err != nil {
+	var configs []types.HookConfig
+	if resolver != nil {
+		resolved, err := resolver.ResolveForEvent(event)
+		if err != nil {
+			logger.Warnf("hook: resolve webhooks failed: %v", err)
+			return
+		}
+		configs = resolved
+	}
+	if len(configs) == 0 {
+		return
+	}
+	if err := manager.Fire(ctx, event, configs); err != nil {
 		logger.Warnf("hook: %v", err)
 	}
-}
-
-func validateHookConfigs(manager *hook.Manager, configs []types.HookConfig) error {
-	if manager == nil {
-		return nil
-	}
-	return manager.Validate(configs)
 }

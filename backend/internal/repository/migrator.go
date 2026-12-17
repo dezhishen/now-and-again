@@ -90,8 +90,8 @@ func defaultMigrations() []Migration {
 		},
 		{
 			Version: 4,
-			Name:    "task_hooks_and_hook_logs",
-			Up:      migrateV4TaskHooks,
+			Name:    "webhooks_and_hook_logs",
+			Up:      migrateV4WebhooksAndHookLogs,
 		},
 	}
 }
