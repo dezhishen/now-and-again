@@ -145,6 +145,7 @@ docker logs now-and-again | grep "Password:"
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
+| `NA_HOST` | 空 | HTTP 监听地址；空=所有网卡，`127.0.0.1`=仅本机 |
 | `NA_PORT` | `8080` | HTTP 端口 |
 | `NA_ADMIN_DEFAULT_PASSWORD` | (随机) | 初始管理员密码 |
 | `NA_DATA_DIR` | `/data` | 数据根目录（容器内） |

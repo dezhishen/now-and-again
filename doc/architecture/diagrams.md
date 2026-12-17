@@ -74,7 +74,7 @@ flowchart TD
 
 - 生产镜像将前端构建产物复制到 `backend/internal/webui/dist` 并通过 Go `embed` 嵌入二进制。
 - 数据目录包含 SQLite 数据库、上传图片、日志、迁移备份与自定义模板。
-- 开发模式下 Vite 监听 `0.0.0.0:5173`，`/api` 与 `/uploads` 代理到本机 `8080`。
+- 开发模式 `make dev` 默认仅本机监听（前端 `localhost:5173`、后端 `127.0.0.1:8080`）；使用 `make dev NET=lan` 监听局域网并提示按需执行 `make dev-firewall` 配置防火墙。Vite `/api` 与 `/uploads` 代理到本机 `8080`。
 
 ## 3. 后端分层与组件关系
 
