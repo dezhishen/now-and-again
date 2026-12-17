@@ -12,11 +12,16 @@ import ScheduleInput from '@/components/schedule/ScheduleInput.vue'
 import { buildScheduleDataForType, scheduleLabel as buildScheduleLabel, scheduleStateFromData } from '@/components/schedule/registry'
 import ParamField from '@/components/taskTemplate/fields/ParamField.vue'
 import { defaultValueForParam } from '@/components/taskTemplate/paramRegistry'
-import { getTaskKindBadgeClass } from '@/composables/useTaskKinds'
+import { getTaskKind, getTaskKindBadgeClass } from '@/composables/useTaskKinds'
 
 const { td } = useI18n()
 const { loading, withLoading } = useLoading()
 const { error, setError, clearError } = useErrorHandler()
+
+function taskKindLabel(kind: string): string {
+  const key = getTaskKind(kind)?.labelKey
+  return key ? td(key) : kind
+}
 
 const emit = defineEmits<{
   close: []
@@ -177,7 +182,7 @@ function handleApply() {
               <div class="absolute -top-0.5 -right-0.5 w-14 h-14 overflow-hidden z-10">
                 <div class="absolute top-2.5 -right-[18px] w-16 text-white text-[10px] font-medium text-center leading-4 rotate-45 shadow-sm"
                   :class="getTaskKindBadgeClass(tmpl.kind)"
-                >{{ td('taskKind.' + tmpl.kind) || tmpl.kind }}</div>
+                >{{ taskKindLabel(tmpl.kind) }}</div>
               </div>
               <span class="text-xl">{{ tmpl.icon || '📋' }}</span>
               <div class="flex-1 min-w-0">

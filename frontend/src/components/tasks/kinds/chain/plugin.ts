@@ -1,4 +1,4 @@
-import { registerTaskKind, DEFAULT_TASK_KIND } from '@/composables/useTaskKinds'
+import { registerTaskKind, getDefaultTaskKind } from '@/composables/useTaskKinds'
 import ChainTaskBody from './ChainTaskBody.vue'
 import ChainTodoActions from './ChainTodoActions.vue'
 import ChainForm from './ChainForm.vue'
@@ -6,6 +6,7 @@ import ChainForm from './ChainForm.vue'
 export default function register() {
   registerTaskKind('chain', {
     order: 2,
+    calendarColorClass: 'bg-purple-500',
     card: ChainTaskBody,
     todoActions: ChainTodoActions,
     formComponent: ChainForm,
@@ -25,7 +26,7 @@ export default function register() {
       return {
         steps: (formData || []).map((s: any) => ({
           name: s.task?.task?.name || '',
-          kind: s.task?.task?.kind || DEFAULT_TASK_KIND,
+          kind: s.task?.task?.kind || getDefaultTaskKind(),
           group_id: s.task?.task?.group_id || '',
           location_id: s.task?.task?.location_id || '',
           extra: s.task?.extra || null,
@@ -37,7 +38,7 @@ export default function register() {
         task: {
           task: {
             name: s.name,
-            kind: s.kind || DEFAULT_TASK_KIND,
+            kind: s.kind || getDefaultTaskKind(),
             schedule_type: 'once',
             schedule_data: { time: '09:00' },
             group_id: s.group_id || '',

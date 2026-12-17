@@ -13,10 +13,10 @@ import type { TaskTemplate, TaskTemplateSubscription } from '@/types'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import TemplateRenderDialog from '@/components/taskTemplate/TemplateRenderDialog.vue'
 import TemplateWizard from '@/components/taskTemplate/TemplateWizard.vue'
-import { getTaskKindBadgeClass } from '@/composables/useTaskKinds'
+import { getTaskKind, getTaskKindBadgeClass } from '@/composables/useTaskKinds'
 import { templateProviderLabel } from '@/composables/useTemplateProviders'
 
-const { t } = useI18n()
+const { t, td } = useI18n()
 const toast = useToast()
 const router = useRouter()
 const { loading, withLoading } = useLoading()
@@ -165,9 +165,9 @@ function handleCreateTask(taskDefaults: any, extraSchema: any) {
   showRenderDialog.value = false
 }
 
-const kindLabel: Record<string, string> = {
-  simple: '简单任务',
-  inspection: '巡检任务',
+function taskKindLabel(kind: string): string {
+  const key = getTaskKind(kind)?.labelKey
+  return key ? td(key) : kind
 }
 
 onMounted(() => {
@@ -223,7 +223,7 @@ watch(refreshKey, (newVal) => {
             <div class="absolute -top-0.5 -right-0.5 w-14 h-14 overflow-hidden z-10">
               <div class="absolute top-2.5 -right-[18px] w-16 text-white text-[10px] font-medium text-center leading-4 rotate-45 shadow-sm"
                 :class="getTaskKindBadgeClass(tmpl.kind)"
-              >{{ kindLabel[tmpl.kind] || tmpl.kind }}</div>
+              >{{ taskKindLabel(tmpl.kind) }}</div>
             </div>
             <div v-if="isFamilyAdmin && tmpl.family_id" class="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-20">
               <button

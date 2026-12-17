@@ -5,9 +5,10 @@ import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api/client'
 import { getDeviceTimezone } from '@/composables/timezone'
+import { getTaskKinds, getTaskKindColor } from '@/composables/useTaskKinds'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 
-const { t } = useI18n()
+const { t, td } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
 // In embed mode (calendar-embed), family ID comes from URL param.
@@ -57,14 +58,16 @@ const isToday = (dateStr: string) => {
 }
 
 // ── Event style helpers ──────────────────────────────────────────
-const kindColor = (kind: string) => {
-  const map: Record<string, string> = {
-    simple: 'bg-blue-500',
-    inspection: 'bg-amber-500',
-    chain: 'bg-purple-500',
-  }
-  return map[kind] || 'bg-gray-500'
-}
+const kindColor = (kind: string) => getTaskKindColor(kind)
+const calendarLegend = computed(() =>
+  getTaskKinds()
+    .filter(k => k.calendarColorClass)
+    .map(k => ({
+      kind: k.kind,
+      colorClass: k.calendarColorClass!,
+      label: td(k.labelKey),
+    }))
+)
 
 // ── Data loading ─────────────────────────────────────────────────
 const BASE_URL = '/api'
@@ -296,11 +299,8 @@ onBeforeUnmount(() => {
 
     <!-- Legend -->
     <div class="flex items-center gap-4 text-xs text-gray-500 dark:text-gray-400">
-      <span class="flex items-center gap-1">
-        <span class="w-3 h-3 rounded bg-blue-500"></span> 简单任务
-      </span>
-      <span class="flex items-center gap-1">
-        <span class="w-3 h-3 rounded bg-amber-500"></span> 巡检任务
+      <span v-for="k in calendarLegend" :key="k.kind" class="flex items-center gap-1">
+        <span class="w-3 h-3 rounded" :class="k.colorClass"></span> {{ k.label }}
       </span>
     </div>
   </div>

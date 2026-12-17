@@ -14,7 +14,7 @@ vi.hoisted(() => {
 
 import { initTaskKinds } from '@/components/tasks/init'
 import { initLocationKinds } from '@/components/locations/init'
-import { getTaskKinds } from '@/composables/useTaskKinds'
+import { getTaskKinds, getDefaultTaskKind, getTaskKindColor } from '@/composables/useTaskKinds'
 import { getLocationKinds } from '@/composables/useLocationKinds'
 import { getScheduleTypes } from '@/components/schedule/registry'
 import { getParamTypes } from '@/components/taskTemplate/paramRegistry'
@@ -24,6 +24,14 @@ describe('auto-discovered plugin registries', () => {
   it('loads task kinds from plugin modules', () => {
     initTaskKinds()
     expect(getTaskKinds().map(k => k.kind)).toEqual(['simple', 'inspection', 'chain'])
+    expect(getDefaultTaskKind()).toBe('simple')
+  })
+
+  it('loads calendar colors from task kind plugins', () => {
+    initTaskKinds()
+    expect(getTaskKindColor('simple')).toBe('bg-blue-500')
+    expect(getTaskKindColor('inspection')).toBe('bg-amber-500')
+    expect(getTaskKindColor('chain')).toBe('bg-purple-500')
   })
 
   it('loads location kinds from plugin modules', () => {

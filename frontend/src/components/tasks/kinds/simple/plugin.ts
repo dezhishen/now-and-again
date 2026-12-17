@@ -5,6 +5,8 @@ import SimpleTodoActions from './SimpleTodoActions.vue'
 export default function register() {
   registerTaskKind('simple', {
     order: 0,
+    isDefault: true,
+    calendarColorClass: 'bg-blue-500',
     card: SimpleTaskBody,
     todoActions: SimpleTodoActions,
     labelKey: 'taskKind.simple',

@@ -9,6 +9,7 @@ export default function register() {
   registerTaskKind('inspection', {
     order: 1,
     badgeClass: 'bg-purple-500',
+    calendarColorClass: 'bg-amber-500',
     card: InspectionTaskBody,
     inspectComponent: InspectionInspect,
     todoActions: InspectionTodoActions,
