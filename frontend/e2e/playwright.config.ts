@@ -1,8 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const IS_CI = !!process.env.CI;
+const executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
 
 const gpuArgs: string[] = [];
+const launchOptions = {
+  ...(executablePath ? { executablePath } : {}),
+  ...(gpuArgs.length > 0 ? { args: gpuArgs } : {}),
+};
 
 export default defineConfig({
   testDir: './specs',
@@ -23,21 +28,10 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: IS_CI
-        ? {
-            ...devices['Desktop Chrome'],
-            launchOptions: {
-              args: gpuArgs.length > 0 ? gpuArgs : undefined,
-            },
-          }
-        : {
-            ...devices['Desktop Chrome'],
-            channel: 'chromium',
-            launchOptions: {
-              executablePath: '/usr/bin/chromium',
-              args: gpuArgs.length > 0 ? gpuArgs : undefined,
-            },
-          },
+      use: {
+        ...devices['Desktop Chrome'],
+        launchOptions,
+      },
     },
   ],
 

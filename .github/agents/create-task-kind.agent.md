@@ -432,7 +432,7 @@ Run `pnpm check-i18n` to verify all keys exist in both locales.
 
 ```bash
 cd backend && go build ./...
-cd frontend && npx vue-tsc --noEmit && npx vite build
+cd frontend && pnpm exec vue-tsc --noEmit && pnpm exec vite build
 ```
 
 ## File Checklist

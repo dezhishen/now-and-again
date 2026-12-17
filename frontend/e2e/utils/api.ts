@@ -68,6 +68,7 @@ export async function createTask(familyId: string, task: {
   groupId?: string;
   locationId?: string;
   displaySummary?: string;
+  timezone?: string;
   extra?: any;
 }) {
   setFamilyId(familyId);
@@ -77,6 +78,7 @@ export async function createTask(familyId: string, task: {
       kind: task.kind || 'simple',
       schedule_type: task.scheduleType || 'daily',
       schedule_data: task.scheduleData || { time: '09:00' },
+      timezone: task.timezone || 'UTC',
       duration: task.duration || '',
       group_id: task.groupId || '',
       location_id: task.locationId || '',
@@ -109,6 +111,7 @@ export async function updateTask(familyId: string, taskId: string, task: {
   groupId?: string;
   locationId?: string;
   displaySummary?: string;
+  timezone?: string;
   extra?: any;
 }) {
   setFamilyId(familyId);
@@ -120,6 +123,7 @@ export async function updateTask(familyId: string, taskId: string, task: {
       schedule_data: task.scheduleData || { time: '09:00' },
     },
   };
+  if (task.timezone !== undefined) body.task.timezone = task.timezone;
   if (task.groupId !== undefined) body.task.group_id = task.groupId;
   if (task.locationId !== undefined) body.task.location_id = task.locationId;
   if (task.displaySummary !== undefined) body.task.display_summary = task.displaySummary;

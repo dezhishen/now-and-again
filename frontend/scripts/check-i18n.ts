@@ -5,7 +5,7 @@
  * that every referenced key exists in BOTH locale files.
  *
  * Usage:
- *   npx tsx scripts/check-i18n.ts
+ *   pnpm dlx tsx scripts/check-i18n.ts
  *   node --loader ts-node/esm scripts/check-i18n.ts
  *
  * Exit code 1 if any keys are missing → fails CI/build.

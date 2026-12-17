@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 // Dedicated config for tutorial screenshot generation.
-// Not used in CI — run manually with: npm run screenshots
+// Not used in CI — run manually with: pnpm run screenshots
 export default defineConfig({
   testDir: './screenshots',
   timeout: 60_000,
@@ -22,15 +22,16 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        channel: 'chromium',
-        launchOptions: { executablePath: '/usr/bin/chromium' },
+        ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
+          ? { launchOptions: { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE } }
+          : {}),
       },
     },
   ],
 
   webServer: [
     {
-      command: 'cd .. && make dev-backend',
+      command: 'cd ../.. && make dev-backend',
       port: 8080,
       timeout: 15_000,
       reuseExistingServer: true,
