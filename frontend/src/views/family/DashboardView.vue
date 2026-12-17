@@ -216,7 +216,7 @@ onMounted(() => { loadAll() })
       </div>
       <div v-if="hasMore" class="text-center mt-4">
         <button class="text-sm text-primary hover:underline font-medium" @click="showAll = !showAll">
-          {{ showAll ? t('dashboard.collapse') : t('dashboard.showAll').replace('{count}', String(todos.length)) }}
+          {{ showAll ? t('dashboard.collapse') : t('dashboard.showAll', { count: todos.length }) }}
         </button>
       </div>
     </div>
