@@ -150,7 +150,7 @@ async function leaveFamily() {
 </script>
 
 <template>
-  <div class="flex flex-col md:flex-row h-full overflow-hidden">
+  <div class="flex flex-col md:flex-row flex-1 min-h-0 min-w-0 overflow-hidden">
     <ErrorDisplay :error="error" @close="clearError" />
     <!-- Mobile hamburger -->
     <button class="md:hidden fixed top-2 left-3 z-40 w-8 h-8 rounded-lg flex items-center justify-center bg-gray-200 dark:bg-gray-700 shadow text-sm" @click="showMenu = !showMenu">
@@ -181,7 +181,7 @@ async function leaveFamily() {
     <div v-if="showMenu" class="md:hidden fixed inset-0 bg-black/30 z-20" @click="showMenu = false" />
 
     <!-- Content -->
-    <main class="flex-1 flex flex-col pt-14 md:pt-0 min-w-0 overflow-hidden">
+    <main class="flex-1 flex flex-col pt-14 md:pt-0 min-w-0 min-h-0 overflow-hidden">
       <!-- Tab bar -->
       <div class="tab-bar">
         <button
@@ -196,8 +196,8 @@ async function leaveFamily() {
         </button>
       </div>
 
-      <!-- Tab content -->
-      <div class="flex-1 px-4 md:px-6 pt-3 pb-4 overflow-auto">
+      <!-- Tab content: each page owns its own consistent scroll container -->
+      <div class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
         <component
           v-for="tab in tabs" :key="tab.id"
           :is="tab.component"

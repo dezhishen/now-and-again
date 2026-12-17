@@ -10,6 +10,8 @@ import { useLoading } from '@/composables/useLoading'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { copyWithToast } from '@/composables/useClipboard'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import type { FamilyGroup, ApiKey } from '@/types'
 import IcsAuthFields from './icsAuthFields/IcsAuthFields.vue'
 import { getIcsAuthDef, getIcsAuthTypes, getDefaultIcsAuthType } from './icsAuthRegistry'
@@ -167,7 +169,13 @@ function getUsageHint(feed: IcsFeed): string {
 </script>
 
 <template>
-  <div>
+  <PageContainer>
+    <PageHeader :title="t('nav.ics')">
+      <template #actions>
+        <button class="btn-primary" @click="openCreate">+ {{ t('ics.createFeed') }}</button>
+        <button class="btn-secondary" @click="showEmbed = true">🖥️ {{ t('ics.embedBtn') }}</button>
+      </template>
+    </PageHeader>
 
     <LoadingSpinner :text="t('app.loading')" v-if="loading" />
     <template v-else>
@@ -182,11 +190,6 @@ function getUsageHint(feed: IcsFeed): string {
       </ol>
     </div>
 
-    <div class="flex gap-2 mb-4">
-      <button class="btn-primary" @click="openCreate">+ {{ t('ics.createFeed') }}</button>
-      <button class="btn-secondary" @click="showEmbed = true">🖥️ {{ t('ics.embedBtn') }}</button>
-    </div>
-
     <!-- Create/Edit Form -->
     <div v-if="showForm" class="card mb-6 space-y-3">
       <h3 class="font-bold dark:text-gray-200">{{ editingFeed ? t('ics.editFeed') : t('ics.createFeedTitle') }}</h3>
@@ -194,20 +197,20 @@ function getUsageHint(feed: IcsFeed): string {
       <ErrorDisplay :error="error" @close="clearError" />
 
       <div>
-        <label class="text-xs text-gray-400 block mb-1">{{ t('ics.feedName') }}</label>
+        <label class="form-label">{{ t('ics.feedName') }}</label>
         <input v-model="feedName" class="input" :placeholder="t('ics.feedNamePlaceholder')" />
       </div>
       <div>
-        <label class="text-xs text-gray-400 block mb-1">{{ t('ics.description') }}</label>
+        <label class="form-label">{{ t('ics.description') }}</label>
         <input v-model="feedDesc" class="input" :placeholder="t('ics.descPlaceholder')" />
       </div>
       <div class="grid grid-cols-2 gap-3">
         <div>
-          <label class="text-xs text-gray-400 block mb-1">{{ t('ics.filterDays') }}</label>
+          <label class="form-label">{{ t('ics.filterDays') }}</label>
           <input v-model.number="feedDays" type="number" class="input" min="1" max="365" />
         </div>
         <div>
-          <label class="text-xs text-gray-400 block mb-1">{{ t('ics.filterGroup') }}</label>
+          <label class="form-label">{{ t('ics.filterGroup') }}</label>
           <select v-model="feedGroupID" class="input">
             <option value="">{{ t('ics.all') }}</option>
             <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
@@ -217,7 +220,7 @@ function getUsageHint(feed: IcsFeed): string {
 
       <!-- Auth Type -->
       <div>
-        <label class="text-xs text-gray-400 block mb-2">{{ t('ics.authType') }}</label>
+        <label class="form-label">{{ t('ics.authType') }}</label>
         <div class="flex gap-3">
           <label v-for="a in ICS_AUTH_TYPES" :key="a.type" class="flex items-center gap-1 text-sm cursor-pointer">
             <input type="radio" v-model="feedAuthType" :value="a.type" class="accent-primary" />
@@ -251,7 +254,7 @@ function getUsageHint(feed: IcsFeed): string {
             </div>
             <p v-if="feed.description" class="text-xs text-gray-400 mt-0.5">{{ feed.description }}</p>
             <div class="flex flex-wrap items-center gap-2 mt-1.5">
-              <span class="text-xs px-1.5 py-0.5 rounded bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400">
+              <span class="badge badge-muted">
                 {{ feed.filter_days }} {{ t('ics.days') }}
               </span>
               <span class="text-xs text-gray-400">
@@ -262,7 +265,7 @@ function getUsageHint(feed: IcsFeed): string {
             <div class="mt-2 space-y-1">
               <div class="flex items-center gap-2 bg-gray-50 dark:bg-gray-800 rounded px-2 py-1.5">
                 <code class="text-xs text-primary break-all flex-1">{{ getIcsUrl(feed) }}</code>
-                <button class="text-xs px-2 py-0.5 rounded bg-primary text-white hover:opacity-80 flex-shrink-0" @click="copyLink(getIcsUrl(feed))">{{ t('ics.copy') }}</button>
+                <button class="btn-secondary text-xs flex-shrink-0" @click="copyLink(getIcsUrl(feed))">{{ t('ics.copy') }}</button>
               </div>
               <p class="text-xs text-gray-500">{{ getUsageHint(feed) }}</p>
             </div>
@@ -277,10 +280,10 @@ function getUsageHint(feed: IcsFeed): string {
     </template>
 
     <!-- Embed Modal -->
-    <div v-if="showEmbed" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40" v-esc="() => showEmbed = false">
-      <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl w-full max-w-lg mx-4 p-6 max-h-[90vh] overflow-y-auto">
-        <div class="flex items-center justify-between mb-4">
-          <h3 class="font-bold text-lg dark:text-gray-200">🖥️ {{ t('ics.embedTitle') }}</h3>
+    <div v-if="showEmbed" class="modal-overlay" v-esc="() => showEmbed = false">
+      <div class="modal-panel max-w-lg">
+        <div class="modal-header mb-4">
+          <h3 class="modal-title">🖥️ {{ t('ics.embedTitle') }}</h3>
           <button class="btn-icon" @click="showEmbed = false">✕</button>
         </div>
         <p class="text-xs text-gray-400 mb-4">{{ t('ics.embedDesc') }}</p>
@@ -325,5 +328,5 @@ function getUsageHint(feed: IcsFeed): string {
         </div>
       </div>
     </div>
-  </div>
+  </PageContainer>
 </template>

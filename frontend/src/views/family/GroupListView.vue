@@ -8,6 +8,8 @@ import { useLoading } from '@/composables/useLoading'
 import { useConfirm } from '@/composables/useConfirm'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import { getFamilyRoleDef } from '@/composables/useFamilyRoles'
 import type { FamilyGroup, FamilyGroupMember } from '@/types'
 
@@ -139,12 +141,14 @@ async function removeMember(userId: string) {
 </script>
 
 <template>
-  <div>
-    <div class="flex items-center justify-between mb-4">
-      <button class="btn-primary text-sm" @click="showCreate = !showCreate">
-        {{ showCreate ? t('groups.cancel') : '+ ' + t('groups.create') }}
-      </button>
-    </div>
+  <PageContainer>
+    <PageHeader :title="t('groups.heading')">
+      <template #actions>
+        <button class="btn-primary text-sm" @click="showCreate = !showCreate">
+          {{ showCreate ? t('groups.cancel') : '+ ' + t('groups.create') }}
+        </button>
+      </template>
+    </PageHeader>
 
     <ErrorDisplay :error="error" @close="clearError" />
 
@@ -158,7 +162,7 @@ async function removeMember(userId: string) {
       <button class="btn-primary self-end" @click="createGroup">{{ t('groups.createBtn') }}</button>
     </div>
 
-    <div v-if="groups.length === 0" class="text-center text-gray-400 py-8">{{ t('groups.empty') }}</div>
+    <div v-if="groups.length === 0" class="empty-state">{{ t('groups.empty') }}</div>
 
     <!-- Group cards grid -->
     <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3 items-start">
@@ -189,9 +193,9 @@ async function removeMember(userId: string) {
 
         <!-- Actions -->
         <div class="flex gap-1.5 pt-1.5 border-t border-gray-100 dark:border-gray-700 mt-auto">
-          <button v-if="!isMember(g.id)" class="flex-1 text-xs py-1.5 rounded-lg bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors font-medium" :disabled="loading[g.id]" @click="joinGroup(g.id)">{{ t('groups.join') }}</button>
-          <button v-if="isMember(g.id) && !isGroupOwnerOf(g.id)" class="flex-1 text-xs py-1.5 rounded-lg bg-gray-50 dark:bg-gray-700/50 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors font-medium" :disabled="loading[g.id]" @click="leaveGroup(g.id)">{{ t('groups.leave') }}</button>
-          <button v-if="isGroupAdmin(g.id)" class="flex-1 text-xs py-1.5 rounded-lg bg-gray-50 dark:bg-gray-700/50 text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors font-medium" :disabled="loading[g.id]" @click="openManage(g.id)">{{ t('groups.manage') }}</button>
+          <button v-if="!isMember(g.id)" class="flex-1 btn-primary text-xs" :disabled="loading[g.id]" @click="joinGroup(g.id)">{{ t('groups.join') }}</button>
+          <button v-if="isMember(g.id) && !isGroupOwnerOf(g.id)" class="flex-1 btn-secondary text-xs" :disabled="loading[g.id]" @click="leaveGroup(g.id)">{{ t('groups.leave') }}</button>
+          <button v-if="isGroupAdmin(g.id)" class="flex-1 btn-secondary text-xs" :disabled="loading[g.id]" @click="openManage(g.id)">{{ t('groups.manage') }}</button>
         </div>
       </div>
     </div>
@@ -199,8 +203,8 @@ async function removeMember(userId: string) {
 
     <!-- Member Management Modal -->
     <Teleport to="body">
-      <div v-if="manageDetail" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" v-esc="() => manageDetail = null">
-        <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-[90vw] max-w-lg max-h-[80vh] flex flex-col">
+      <div v-if="manageDetail" class="modal-overlay" v-esc="() => manageDetail = null">
+        <div class="modal-panel max-w-lg p-0 overflow-hidden flex flex-col max-h-[80vh]">
           <div class="flex items-center justify-between px-4 py-3 border-b dark:border-gray-700">
             <h3 class="font-bold dark:text-gray-200">成员管理</h3>
             <button class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-lg" @click="manageDetail = null">✕</button>
@@ -269,5 +273,5 @@ async function removeMember(userId: string) {
         </div>
       </div>
     </Teleport>
-  </div>
+  </PageContainer>
 </template>

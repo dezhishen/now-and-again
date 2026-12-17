@@ -6,6 +6,8 @@ import { useToast } from '@/composables/useToast'
 import { useLoading } from '@/composables/useLoading'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import { useConfirm } from '@/composables/useConfirm'
 import { getLocationKinds, getLocationKindIcon } from '@/composables/useLocationKinds'
@@ -119,15 +121,16 @@ function getPlanLabel(planId: string) {
 </script>
 
 <template>
-  <div>
+  <PageContainer>
+    <PageHeader :title="t('locations.heading')">
+      <template #actions>
+        <button class="btn-primary" @click="openCreate">+ {{ t('locations.add') }}</button>
+      </template>
+    </PageHeader>
     <LoadingSpinner :text="t('app.loading')" v-if="loading" />
     <template v-else>
-    <div class="flex items-center justify-between mb-4">
-      <button class="btn-primary" @click="openCreate">+ {{ t('locations.add') }}</button>
-    </div>
-
     <!-- List -->
-    <div v-if="locations.length === 0" class="text-center text-gray-400 py-8">
+    <div v-if="locations.length === 0" class="empty-state">
       {{ t('locations.empty') }}
     </div>
     <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
@@ -148,34 +151,34 @@ function getPlanLabel(planId: string) {
           </div>
         </div>
         <div class="flex gap-1 flex-shrink-0">
-          <button v-if="loc.floor_plan_id" class="text-xs text-gray-400 hover:text-red-500 px-1" @click.stop="unlinkPlan(loc)" title="取消标记">✕</button>
-          <button class="text-xs text-gray-400 hover:text-red-500 px-1" @click.stop="deleteLocation(loc)" title="删除">🗑</button>
+          <button v-if="loc.floor_plan_id" class="btn-icon text-sm" @click.stop="unlinkPlan(loc)" title="取消标记">✕</button>
+          <button class="btn-icon text-sm text-danger" @click.stop="deleteLocation(loc)" title="删除">🗑</button>
         </div>
       </div>
     </div>
 
     <!-- Edit Modal -->
     <Teleport to="body">
-      <div v-if="editing" class="fixed inset-0 z-50 flex items-center justify-center bg-black/40" v-esc="() => editing = false">
-        <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl p-6 w-full max-w-md mx-4 max-h-[90vh] overflow-y-auto">
-          <h3 class="text-lg font-semibold mb-4 dark:text-gray-200">
+      <div v-if="editing" class="modal-overlay" v-esc="() => editing = false">
+        <div class="modal-panel max-w-md">
+          <h3 class="modal-title mb-4">
             {{ editLoc ? t('locations.editLocation') : t('locations.addLocation') }}
           </h3>
 
           <ErrorDisplay :error="error" @close="clearError" />
 
           <!-- Name -->
-          <label class="block text-sm text-gray-500 dark:text-gray-400 mb-1">{{ t('locations.name') }}</label>
+          <label class="form-label">{{ t('locations.name') }}</label>
           <input v-model="formName" class="input mb-4" :placeholder="t('locations.namePlaceholder')" />
 
           <!-- Color -->
-          <label class="block text-sm text-gray-500 dark:text-gray-400 mb-1">{{ t('locations.color') }}</label>
+          <label class="form-label">{{ t('locations.color') }}</label>
           <div class="flex gap-2 mb-4 flex-wrap">
             <button v-for="c in PRESET_COLORS" :key="c" class="w-8 h-8 rounded-full border-2 transition-transform" :class="formColor === c ? 'border-gray-800 dark:border-white scale-110' : 'border-transparent'" :style="{ background: c }" @click="formColor = c" />
           </div>
 
           <!-- Kind -->
-          <label class="block text-sm text-gray-500 dark:text-gray-400 mb-1">{{ t('locations.kind') }}</label>
+          <label class="form-label">{{ t('locations.kind') }}</label>
           <div class="flex gap-2 mb-4 flex-wrap">
             <button v-for="k in locationKinds" :key="k.kind"
               class="px-3 py-1.5 text-sm rounded-lg border transition-colors"
@@ -185,14 +188,14 @@ function getPlanLabel(planId: string) {
           </div>
 
           <!-- Floor Plan linking -->
-          <label class="block text-sm text-gray-500 dark:text-gray-400 mb-1">{{ t('locations.linkPlan') }}</label>
+          <label class="form-label">{{ t('locations.linkPlan') }}</label>
           <select v-model="formPlanId" class="input mb-4">
             <option value="">{{ t('locations.noPlan') }}</option>
             <option v-for="fp in floorPlans" :key="fp.id" :value="fp.id">{{ fp.label }}</option>
           </select>
 
           <!-- Actions -->
-          <div class="flex gap-2 justify-end">
+          <div class="modal-footer">
             <button class="btn-secondary" @click="editing = false">{{ t('locations.cancel') }}</button>
             <button class="btn-primary" @click="saveLocation">{{ t('locations.save') }}</button>
           </div>
@@ -200,5 +203,5 @@ function getPlanLabel(planId: string) {
       </div>
     </Teleport>
     </template>
-  </div>
+  </PageContainer>
 </template>

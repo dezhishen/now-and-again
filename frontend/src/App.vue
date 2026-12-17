@@ -14,9 +14,11 @@ onMounted(() => {
 </script>
 
 <template>
-  <div id="na-app" class="h-screen overflow-hidden flex flex-col">
-    <AppHeader />
-    <RouterView class="flex-1 overflow-hidden" />
+  <div id="na-app" class="app-shell">
+    <AppHeader class="flex-shrink-0" />
+    <main class="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden">
+      <RouterView />
+    </main>
     <ToastContainer />
     <ConfirmModal ref="confirmRef" />
 

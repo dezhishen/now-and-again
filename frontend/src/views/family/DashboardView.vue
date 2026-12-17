@@ -11,6 +11,8 @@ import { useLoading } from '@/composables/useLoading'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { copyWithToast } from '@/composables/useClipboard'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import { getTodoActions, getTodoInfo, getTodoBadgeKey } from '@/composables/useTaskKinds'
 import { initTaskKinds } from '@/components/tasks/init'
 import type { Todo } from '@/types'
@@ -134,11 +136,11 @@ onMounted(() => { loadAll() })
 </script>
 
 <template>
-  <div>
-
+  <PageContainer>
     <LoadingSpinner :text="t('app.loading')" v-if="loading" />
 
     <template v-else>
+    <PageHeader :title="t('dashboard.heading')" />
 
     <!-- Tabs -->
     <div class="tabs">
@@ -152,7 +154,7 @@ onMounted(() => { loadAll() })
 
     <!-- Todos Tab -->
     <div v-if="activeTab === 'todos'">
-      <div v-if="todos.length === 0" class="text-center text-gray-400 py-8">{{ t('dashboard.noTodos') }}</div>
+      <div v-if="todos.length === 0" class="empty-state">{{ t('dashboard.noTodos') }}</div>
       <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3 items-stretch">
         <div v-for="todo in displayTodos" :key="todo.id"
           data-testid="todo-card"
@@ -242,10 +244,10 @@ onMounted(() => { loadAll() })
 
     <!-- Remark Modal -->
     <Teleport to="body">
-      <div v-if="showRemark" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" v-esc="() => showRemark = false">
-        <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-[90vw] max-w-md">
-          <div class="flex items-center justify-between px-4 py-3 border-b dark:border-gray-700">
-            <h3 class="font-bold dark:text-gray-200">📝 {{ t('dashboard.remarkTitle') }}</h3>
+      <div v-if="showRemark" class="modal-overlay" v-esc="() => showRemark = false">
+        <div class="modal-panel max-w-md p-0 overflow-hidden">
+          <div class="modal-header px-4 py-3 border-b border-gray-100 dark:border-gray-700">
+            <h3 class="modal-title">📝 {{ t('dashboard.remarkTitle') }}</h3>
             <button class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-lg" @click="showRemark = false">✕</button>
           </div>
           <div class="p-4 space-y-3">
@@ -266,5 +268,5 @@ onMounted(() => { loadAll() })
         </div>
       </div>
     </Teleport>
-  </div>
+  </PageContainer>
 </template>

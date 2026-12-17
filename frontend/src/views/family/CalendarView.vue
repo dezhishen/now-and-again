@@ -7,6 +7,7 @@ import { api } from '@/api/client'
 import { getDeviceTimezone } from '@/composables/timezone'
 import { getTaskKinds, getTaskKindColor } from '@/composables/useTaskKinds'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
+import PageContainer from '@/components/PageContainer.vue'
 
 const { t, td } = useI18n()
 const route = useRoute()
@@ -202,7 +203,8 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div :class="isFullscreen ? 'h-screen flex flex-col p-4 bg-white dark:bg-gray-900' : 'space-y-4'">
+  <PageContainer :fluid="isFullscreen" :no-scroll="isFullscreen">
+  <div :class="isFullscreen ? 'h-full min-h-0 flex flex-col p-4 bg-white dark:bg-gray-900' : 'space-y-4'">
     <!-- Header -->
     <div class="flex items-center justify-between flex-wrap gap-2" :class="isFullscreen ? 'flex-shrink-0' : ''">
       <div class="flex items-center gap-2">
@@ -304,4 +306,5 @@ onBeforeUnmount(() => {
       </span>
     </div>
   </div>
+  </PageContainer>
 </template>

@@ -10,6 +10,8 @@ import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import type { Family } from '@/types'
 
 const { t } = useI18n()
@@ -103,14 +105,14 @@ async function restoreFamily(family: Family) {
 </script>
 
 <template>
-  <div class="max-w-5xl mx-auto p-4">
-    <div class="mb-8">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-lg md:text-xl font-bold dark:text-gray-200">{{ t('familyManage.heading') }}</h2>
+  <PageContainer>
+    <PageHeader :title="t('familyManage.heading')">
+      <template #actions>
         <button v-if="!hasCreatedFamily" class="btn-primary" data-testid="family-create-toggle" @click="showCreate = !showCreate">
           {{ showCreate ? t('home.cancel') : '+ ' + t('home.createFamily') }}
         </button>
-      </div>
+      </template>
+    </PageHeader>
 
       <LoadingSpinner :text="t('app.loading')" v-if="loading" />
       <div v-if="!loading">
@@ -126,7 +128,7 @@ async function restoreFamily(family: Family) {
 
         <ErrorDisplay :error="error" @close="clearError" />
 
-        <div v-if="families.length === 0" class="text-center text-gray-400 dark:text-gray-500 py-8">
+        <div v-if="families.length === 0" class="empty-state">
           {{ t('home.noFamily') }}
         </div>
 
@@ -169,7 +171,7 @@ async function restoreFamily(family: Family) {
 
             <div class="flex items-center gap-2 mt-3 pt-3 border-t dark:border-gray-700">
               <button
-                class="flex-1 btn-primary text-xs py-1"
+                class="flex-1 btn-primary text-xs"
                 :class="f.archived ? 'opacity-50' : ''"
                 data-testid="family-enter-btn"
                 @click="auth.switchFamily(f.id); router.push('/family')"
@@ -178,21 +180,21 @@ async function restoreFamily(family: Family) {
               </button>
               <button
                 v-if="f.created_by === auth.user?.id && f.archived"
-                class="px-2 py-1 text-xs text-primary border border-primary rounded transition-colors hover:bg-primary/10"
+                class="btn-secondary text-xs"
                 @click="restoreFamily(f)"
               >
                 {{ t('family.restore') }}
               </button>
               <button
                 v-if="f.created_by === auth.user?.id && !f.archived"
-                class="px-2 py-1 text-xs text-gray-400 hover:text-danger border border-gray-200 dark:border-gray-600 rounded transition-colors"
+                class="btn-secondary text-xs"
                 @click="archiveFamily(f)"
               >
                 📦 {{ t('family.archive') }}
               </button>
               <button
                 v-if="f.created_by !== auth.user?.id"
-                class="px-2 py-1 text-xs text-gray-400 hover:text-danger border border-gray-200 dark:border-gray-600 rounded transition-colors"
+                class="btn-secondary text-xs"
                 @click="leaveFamily(f)"
               >
                 {{ t('family.leaveFamily') }}
@@ -201,6 +203,5 @@ async function restoreFamily(family: Family) {
           </div>
         </div>
       </div>
-    </div>
-  </div>
+  </PageContainer>
 </template>

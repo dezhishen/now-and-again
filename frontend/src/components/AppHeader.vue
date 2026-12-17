@@ -44,7 +44,7 @@ window.addEventListener('click', onWindowClick)
 </script>
 
 <template>
-  <header class="sticky top-0 z-40 bg-white/90 dark:bg-gray-800/90 backdrop-blur border-b dark:border-gray-700">
+  <header class="flex-shrink-0 z-40 bg-white/90 dark:bg-gray-800/90 backdrop-blur border-b dark:border-gray-700">
     <div class="px-4 h-12 flex items-center justify-between">
       <!-- Left: Logo + Family -->
       <div class="flex items-center gap-3">

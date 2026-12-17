@@ -6,6 +6,8 @@ import { useAuthStore } from '@/stores/auth'
 import { useToast } from '@/composables/useToast'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 
 const { t } = useI18n()
@@ -103,8 +105,8 @@ async function submitPassword() {
 </script>
 
 <template>
-  <div class="max-w-3xl mx-auto p-4">
-    <h2 class="text-xl md:text-2xl font-bold mb-6 dark:text-gray-200">{{ t('profile.heading') }}</h2>
+  <PageContainer>
+    <PageHeader :title="t('profile.heading')" />
 
     <ErrorDisplay :error="error" @close="clearError" />
     <LoadingSpinner :text="t('app.loading')" v-if="loading" />
@@ -124,15 +126,15 @@ async function submitPassword() {
 
         <div class="space-y-4">
           <div>
-            <label class="text-xs text-gray-400 block mb-1">{{ t('profile.displayName') }}</label>
+            <label class="form-label">{{ t('profile.displayName') }}</label>
             <input v-model="displayName" class="input" :placeholder="t('profile.displayNamePlaceholder')" />
           </div>
           <div>
-            <label class="text-xs text-gray-400 block mb-1">{{ t('profile.email') }}</label>
+            <label class="form-label">{{ t('profile.email') }}</label>
             <input v-model="email" type="email" class="input" placeholder="your@email.com" />
           </div>
           <div>
-            <label class="text-xs text-gray-400 block mb-1">{{ t('profile.phone') }}</label>
+            <label class="form-label">{{ t('profile.phone') }}</label>
             <input v-model="phone" class="input" :placeholder="t('profile.phoneOptional')" />
           </div>
         </div>
@@ -150,28 +152,28 @@ async function submitPassword() {
 
     <!-- ── Change Password Modal ──────────────────────────────── -->
     <Teleport to="body">
-      <div v-if="showPwdDialog" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-sm p-6">
-          <h3 class="text-lg font-semibold mb-4 dark:text-gray-100">{{ t('profile.changePassword') }}</h3>
+      <div v-if="showPwdDialog" class="modal-overlay">
+        <div class="modal-panel max-w-sm">
+          <h3 class="modal-title mb-4">{{ t('profile.changePassword') }}</h3>
 
           <div class="space-y-3">
             <div>
-              <label class="text-xs text-gray-400 block mb-1">{{ t('profile.oldPassword') }}</label>
+              <label class="form-label">{{ t('profile.oldPassword') }}</label>
               <input v-model="oldPassword" type="password" class="input" autocomplete="current-password" />
             </div>
             <div>
-              <label class="text-xs text-gray-400 block mb-1">{{ t('profile.newPassword') }}</label>
+              <label class="form-label">{{ t('profile.newPassword') }}</label>
               <input v-model="newPassword" type="password" class="input" minlength="8" autocomplete="new-password" />
             </div>
             <div>
-              <label class="text-xs text-gray-400 block mb-1">{{ t('profile.confirmPassword') }}</label>
+              <label class="form-label">{{ t('profile.confirmPassword') }}</label>
               <input v-model="confirmPassword" type="password" class="input" autocomplete="new-password" />
               <p v-if="pwdMismatch" class="text-xs text-red-500 mt-1">{{ t('profile.passwordMismatch') }}</p>
             </div>
           </div>
 
           <ErrorDisplay :error="pwdError" @close="clearPwdError" />
-          <div class="flex justify-end gap-2 mt-4">
+          <div class="modal-footer">
             <button class="btn-secondary text-sm" @click="closePwdDialog">{{ t('confirm.cancel') }}</button>
             <button class="btn-primary text-sm" :disabled="!canSubmitPwd || pwdSubmitting" @click="submitPassword">
               {{ pwdSubmitting ? t('app.submitting') : t('profile.confirmChange') }}
@@ -180,5 +182,5 @@ async function submitPassword() {
         </div>
       </div>
     </Teleport>
-  </div>
+  </PageContainer>
 </template>

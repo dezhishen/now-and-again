@@ -8,6 +8,8 @@ import { useLoading } from '@/composables/useLoading'
 import { useConfirm } from '@/composables/useConfirm'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import type { FloorPlan, Location, Point } from '@/types'
 
 const { t } = useI18n()
@@ -162,21 +164,23 @@ onUnmounted(() => window.removeEventListener('click', onWindowClick))
 </script>
 
 <template>
-  <div>
-    <div class="flex items-center justify-between mb-4">
-      <div class="relative" @click.stop>
-        <button class="btn-primary text-sm" :class="{ 'opacity-50': uploading }" @click="showUploadMenu = !showUploadMenu">
-          {{ uploading ? t('app.uploading') : '+ ' + t('floorPlan.upload') }} ▾
-        </button>
-        <div v-if="showUploadMenu" class="absolute right-0 top-full mt-1 w-44 bg-white dark:bg-gray-800 rounded-lg shadow-lg border dark:border-gray-700 z-30 py-1">
-          <label class="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer">
-            🖼️ {{ t('floorPlan.uploadImage') }}
-            <input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" @change="uploadFile" />
-          </label>
-          <button class="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 w-full text-left" @click="openDrawer">✏️ {{ t('floorPlan.drawPlan') }}</button>
+  <PageContainer>
+    <PageHeader :title="t('floorPlan.heading')">
+      <template #actions>
+        <div class="relative" @click.stop>
+          <button class="btn-primary text-sm" :class="{ 'opacity-50': uploading }" @click="showUploadMenu = !showUploadMenu">
+            {{ uploading ? t('app.uploading') : '+ ' + t('floorPlan.upload') }} ▾
+          </button>
+          <div v-if="showUploadMenu" class="absolute right-0 top-full mt-1 w-44 bg-white dark:bg-gray-800 rounded-lg shadow-lg border dark:border-gray-700 z-30 py-1">
+            <label class="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 cursor-pointer">
+              🖼️ {{ t('floorPlan.uploadImage') }}
+              <input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" @change="uploadFile" />
+            </label>
+            <button class="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 w-full text-left" @click="openDrawer">✏️ {{ t('floorPlan.drawPlan') }}</button>
+          </div>
         </div>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <ErrorDisplay :error="error" @close="clearError" />
 
@@ -184,7 +188,7 @@ onUnmounted(() => window.removeEventListener('click', onWindowClick))
     <template v-else>
 
     <!-- Empty -->
-    <div v-if="floorPlans.length === 0" class="card text-center py-12 text-gray-400">
+    <div v-if="floorPlans.length === 0" class="card empty-state">
       <p class="mb-4">{{ t('floorPlan.uploadHint') }}</p>
     </div>
 
@@ -202,8 +206,8 @@ onUnmounted(() => window.removeEventListener('click', onWindowClick))
         <div class="flex items-center justify-between">
           <h3 class="font-medium dark:text-gray-200">{{ plan.label }}</h3>
           <div class="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-            <button v-if="!plan.is_cover" class="text-xs px-1.5 py-0.5 rounded hover:bg-yellow-100 dark:hover:bg-yellow-900" @click.stop="setAsCover(plan)" title="设为封面">⭐</button>
-            <button class="text-xs px-1.5 py-0.5 rounded text-danger hover:bg-red-50 dark:hover:bg-red-900/30" @click.stop="deletePlan(plan)" title="删除">🗑</button>
+            <button v-if="!plan.is_cover" class="btn-icon text-sm" @click.stop="setAsCover(plan)" title="设为封面">⭐</button>
+            <button class="btn-icon text-sm text-danger" @click.stop="deletePlan(plan)" title="删除">🗑</button>
           </div>
         </div>
         <p class="text-xs text-gray-400 mt-1">{{ t('floorPlan.locationsCount').replace('{count}', String(plan.locations?.length || 0)) }}</p>
@@ -212,17 +216,17 @@ onUnmounted(() => window.removeEventListener('click', onWindowClick))
 
     <!-- ─── Edit Modal ────────────────────────────────────────── -->
     <Teleport to="body">
-      <div v-if="editPlan" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" v-esc="() => editPlan = null">
-        <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-[95vw] max-w-5xl max-h-[95vh] flex flex-col">
-          <div class="flex items-center justify-between px-4 py-3 border-b dark:border-gray-700">
+      <div v-if="editPlan" class="modal-overlay" v-esc="() => editPlan = null">
+        <div class="modal-panel max-w-5xl p-0 overflow-hidden flex flex-col max-h-[95vh]">
+          <div class="modal-header px-4 py-3 border-b border-gray-100 dark:border-gray-700">
             <div class="flex items-center gap-2">
-              <h3 class="font-bold dark:text-gray-200">{{ editPlan.label }}</h3>
+              <h3 class="modal-title">{{ editPlan.label }}</h3>
               <span v-if="editPlan.is_cover" class="text-yellow-500 text-sm">⭐ {{ t('floorPlan.cover') }}</span>
             </div>
             <div class="flex items-center gap-2">
               <button class="text-xs px-2 py-1 rounded" :class="showLocations ? 'bg-blue-100 dark:bg-blue-900 text-blue-700 dark:text-blue-300' : 'bg-gray-100 dark:bg-gray-700 dark:text-gray-300'" @click="showLocations = !showLocations">{{ showLocations ? '📍 ' + t('floorPlan.show') : '📍 ' + t('floorPlan.hide') }}</button>
               <button v-if="!editPlan.is_cover" class="text-xs px-2 py-1 rounded bg-yellow-100 dark:bg-yellow-900 text-yellow-700 dark:text-yellow-300" @click="setAsCover(editPlan)">⭐ {{ t('floorPlan.setCover') }}</button>
-              <button class="text-xs px-2 py-1 rounded text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-lg leading-none" @click="closeEdit">✕</button>
+              <button class="btn-icon" @click="closeEdit">✕</button>
             </div>
           </div>
           <div class="flex-1 overflow-auto p-4 flex flex-col lg:flex-row gap-4">
@@ -246,8 +250,8 @@ onUnmounted(() => window.removeEventListener('click', onWindowClick))
 
     <!-- ─── Drawing Modal ──────────────────────────────────────── -->
     <Teleport to="body">
-      <div v-if="showDrawer" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" v-esc="() => showDrawer = false">
-        <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-[90vw] max-w-4xl max-h-[90vh] flex flex-col">
+      <div v-if="showDrawer" class="modal-overlay" v-esc="() => showDrawer = false">
+        <div class="modal-panel max-w-4xl p-0 overflow-hidden flex flex-col max-h-[90vh]">
           <div class="flex items-center justify-between px-4 py-3 border-b dark:border-gray-700">
             <h3 class="font-bold dark:text-gray-200">{{ t('floorPlan.drawPlan') }}</h3>
             <div class="flex items-center gap-2">
@@ -272,5 +276,5 @@ onUnmounted(() => window.removeEventListener('click', onWindowClick))
       </div>
     </Teleport>
     </template>
-  </div>
+  </PageContainer>
 </template>

@@ -5,6 +5,8 @@ import type { I18nKey } from '@/i18n'
 import { api } from '@/api/client'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { copyWithToast } from '@/composables/useClipboard'
 import { getScopeGroupAction, getScopeGroups } from '@/composables/useScopeGroups'
@@ -109,9 +111,8 @@ async function copyKey() {
 </script>
 
 <template>
-  <div class="max-w-3xl mx-auto p-4">
-    <h2 class="text-xl md:text-2xl font-bold mb-4 dark:text-gray-200">API Keys</h2>
-    <p class="text-sm text-gray-400 mb-4">API Key 用于 CLI 或第三方工具访问系统。每个 Key 可设置权限范围和过期时间。</p>
+  <PageContainer>
+    <PageHeader title="API Keys" :subtitle="t('apiKey.description')" />
 
     <ErrorDisplay :error="error" @close="clearError" />
 
@@ -153,7 +154,7 @@ async function copyKey() {
         </div>
       </div>
       <div>
-        <label class="text-xs text-gray-400 block mb-1">{{ t('apiKey.expiresLabel') }}</label>
+        <label class="form-label">{{ t('apiKey.expiresLabel') }}</label>
         <input v-model="newExpires" type="datetime-local" class="input" />
       </div>
       <button class="btn-primary" :disabled="!newName || creating" @click="create">{{ creating ? t('app.creating') : t('apiKey.create') }}</button>
@@ -166,7 +167,7 @@ async function copyKey() {
           <span class="font-medium text-sm dark:text-gray-200">{{ k.name }}</span>
           <code class="text-xs text-gray-400 ml-2">{{ k.key_prefix }}...</code>
         </div>
-        <button class="text-xs text-danger hover:underline" @click="revoke(k.id)">{{ t('apiKey.revoke') }}</button>
+        <button class="btn-ghost text-xs text-danger" @click="revoke(k.id)">{{ t('apiKey.revoke') }}</button>
       </div>
       <div class="flex gap-3 mt-1.5 text-xs text-gray-400">
         <span v-if="k.scopes?.length">
@@ -181,7 +182,7 @@ async function copyKey() {
       </div>
     </div>
 
-    <div v-if="keys.length === 0 && !showCreate" class="text-center text-gray-400 py-8">{{ t('apiKey.empty') }}</div>
+    <div v-if="keys.length === 0 && !showCreate" class="empty-state">{{ t('apiKey.empty') }}</div>
     </template>
-  </div>
+  </PageContainer>
 </template>

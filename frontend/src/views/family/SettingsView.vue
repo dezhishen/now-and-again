@@ -11,6 +11,8 @@ import { useErrorHandler } from '@/composables/useErrorHandler'
 import { copyWithToast } from '@/composables/useClipboard'
 import { COMMON_TIMEZONES, getDeviceTimezone, isValidTimezone } from '@/composables/timezone'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import FamilyWebhookManager from '@/components/FamilyWebhookManager.vue'
 import NotificationChannelManager from '@/components/NotificationChannelManager.vue'
 import { ApiRequestError } from '@/types'
@@ -103,11 +105,8 @@ async function copyInviteCode() {
 </script>
 
 <template>
-  <div class="max-w-5xl mx-auto">
-    <div class="mb-5">
-      <h1 class="text-xl font-semibold text-gray-800 dark:text-gray-100">{{ t('settingsPage.heading') }}</h1>
-      <p class="text-sm text-gray-400 mt-1">{{ t('settingsPage.subtitle') }}</p>
-    </div>
+  <PageContainer>
+    <PageHeader :title="t('settingsPage.heading')" :subtitle="t('settingsPage.subtitle')" />
 
     <ErrorDisplay :error="error" @close="clearError" />
     <LoadingSpinner :text="t('app.loading')" v-if="loading" />
@@ -215,5 +214,5 @@ async function copyInviteCode() {
         </section>
       </div>
     </div>
-  </div>
+  </PageContainer>
 </template>

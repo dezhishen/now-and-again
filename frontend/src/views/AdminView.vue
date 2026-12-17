@@ -4,6 +4,8 @@ import { useI18n } from '@/i18n'
 import { api } from '@/api/client'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { useToast } from '@/composables/useToast'
 import AdminTaskTemplatesView from '@/views/AdminTaskTemplatesView.vue'
@@ -165,8 +167,8 @@ const showingText = computed(() => {
 </script>
 
 <template>
-  <div class="w-full max-w-5xl mx-auto p-4">
-    <h2 class="text-xl md:text-2xl font-bold mb-4 dark:text-gray-200">{{ t('admin.heading') }}</h2>
+  <PageContainer>
+    <PageHeader :title="t('admin.heading')" />
 
     <!-- Tabs -->
     <div class="tabs">
@@ -214,7 +216,7 @@ const showingText = computed(() => {
               <td class="py-2 px-3 text-gray-400 hidden sm:table-cell">{{ u.created_at?.split('T')[0] }}</td>
               <td class="py-2 px-3">
                 <button
-                  class="text-xs text-blue-500 hover:underline"
+                  class="btn-ghost text-xs text-primary"
                   @click="openResetDialog(u)"
                 >{{ t('admin.resetPassword') }}</button>
               </td>
@@ -223,7 +225,7 @@ const showingText = computed(() => {
         </table>
 
         <!-- Empty state -->
-        <p v-if="!loading && users.length === 0" class="text-center text-gray-400 py-6">
+        <p v-if="!loading && users.length === 0" class="empty-state">
           {{ searchQuery ? t('admin.noResults') : t('admin.noUsers') }}
         </p>
 
@@ -251,7 +253,7 @@ const showingText = computed(() => {
         <section>
           <h3 class="font-medium mb-3 dark:text-gray-200">{{ t('admin.storageHeading') }}</h3>
           <p class="text-xs text-gray-400 mb-4">{{ t('admin.storageDesc') }}</p>
-          <label class="block text-sm text-gray-500 dark:text-gray-400 mb-1">{{ t('admin.storageType') }}</label>
+          <label class="form-label">{{ t('admin.storageType') }}</label>
           <select v-model="settings['storage.type']" class="input mb-4 max-w-xs">
             <option v-for="opt in STORAGE_OPTIONS" :key="opt.value" :value="opt.value" :disabled="opt.disabled">{{ opt.label }}</option>
           </select>
@@ -300,14 +302,14 @@ const showingText = computed(() => {
 
     <!-- ── Reset Password Modal ──────────────────────────────── -->
     <Teleport to="body">
-      <div v-if="resetTarget" class="fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4">
-        <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-sm p-6">
-          <h3 class="text-lg font-semibold mb-2 dark:text-gray-100">{{ t('admin.resetPasswordTitle') }}</h3>
+      <div v-if="resetTarget" class="modal-overlay">
+        <div class="modal-panel max-w-sm">
+          <h3 class="modal-title mb-2">{{ t('admin.resetPasswordTitle') }}</h3>
           <p class="text-sm text-gray-500 dark:text-gray-400 mb-4">
             {{ td('admin.resetPasswordConfirm', { user: resetTarget.display_name }) }}
           </p>
           <ErrorDisplay :error="resetError" @close="clearResetError" />
-          <div class="flex justify-end gap-2 mt-3">
+          <div class="modal-footer">
             <button class="btn-secondary text-sm" @click="closeResetDialog">{{ t('confirm.cancel') }}</button>
             <button class="btn-primary text-sm" :disabled="resetSubmitting" @click="submitResetPassword">
               {{ resetSubmitting ? '...' : t('admin.resetConfirm') }}
@@ -316,5 +318,5 @@ const showingText = computed(() => {
         </div>
       </div>
     </Teleport>
-  </div>
+  </PageContainer>
 </template>

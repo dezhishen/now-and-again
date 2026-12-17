@@ -7,6 +7,8 @@ import { useLoading } from '@/composables/useLoading'
 import { useConfirm } from '@/composables/useConfirm'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import { useRouter } from 'vue-router'
 import { listTemplates, deleteFamilyTemplate, listFamilySubscriptions, createFamilySubscription, updateFamilySubscription, deleteFamilySubscription, refreshFamilySubscription } from '@/api/task-templates'
 import type { TaskTemplate, TaskTemplateSubscription } from '@/types'
@@ -180,7 +182,8 @@ watch(refreshKey, (newVal) => {
 </script>
 
 <template>
-  <div>
+  <PageContainer>
+    <PageHeader :title="t('taskTemplate.heading')" />
     <ErrorDisplay :error="error" @close="clearError" />
   <LoadingSpinner :text="t('app.loading')" v-if="loading && templates.length === 0" />
   <template v-else>
@@ -208,7 +211,7 @@ watch(refreshKey, (newVal) => {
 
       <!-- Template Cards -->
       <div>
-        <div v-if="templates.length === 0" class="text-center text-gray-400 dark:text-gray-500 py-8">
+        <div v-if="templates.length === 0" class="empty-state">
           {{ t('taskTemplate.empty') }}
         </div>
 
@@ -226,14 +229,8 @@ watch(refreshKey, (newVal) => {
               >{{ taskKindLabel(tmpl.kind) }}</div>
             </div>
             <div v-if="isFamilyAdmin && tmpl.family_id" class="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-20">
-              <button
-                class="px-2 py-0.5 text-xs rounded bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-600 dark:text-gray-300"
-                @click="handleEditTemplate(tmpl, $event)"
-              >✎</button>
-              <button
-                class="px-2 py-0.5 text-xs rounded bg-red-50 dark:bg-red-900 hover:bg-red-100 dark:hover:bg-red-800 text-red-600 dark:text-red-400"
-                @click="handleDeleteTemplate(tmpl, $event)"
-              >✕</button>
+              <button class="btn-icon text-sm bg-white/90 dark:bg-gray-700/90" @click="handleEditTemplate(tmpl, $event)">✎</button>
+              <button class="btn-icon text-sm bg-white/90 dark:bg-gray-700/90 text-danger" @click="handleDeleteTemplate(tmpl, $event)">✕</button>
             </div>
 
             <div class="flex items-start gap-2 mb-2">
@@ -269,18 +266,18 @@ watch(refreshKey, (newVal) => {
         <span class="flex-1" />
       </div>
 
-      <div v-if="!isFamilyAdmin" class="text-center text-gray-400 dark:text-gray-500 py-8">
+      <div v-if="!isFamilyAdmin" class="empty-state">
         {{ t('taskTemplate.subscription.adminOnly') }}
       </div>
 
-      <div v-else-if="subscriptions.length === 0" class="text-center text-gray-400 dark:text-gray-500 py-8">
+      <div v-else-if="subscriptions.length === 0" class="empty-state">
         {{ t('taskTemplate.subscription.empty') }}
       </div>
 
       <div v-else class="space-y-2">
         <div
           v-for="sub in subscriptions" :key="sub.id"
-          class="flex items-center justify-between bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3"
+          class="list-card flex items-center justify-between gap-3"
         >
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium text-gray-700 dark:text-gray-200 truncate">{{ sub.name }}</div>
@@ -294,16 +291,16 @@ watch(refreshKey, (newVal) => {
           </div>
           <div class="flex items-center gap-1 ml-2">
             <button
-              class="px-2 py-1 text-xs rounded hover:bg-green-50 dark:hover:bg-green-900 text-green-500 transition-colors"
+              class="btn-icon text-sm text-primary"
               :title="t('taskTemplate.subscription.refresh')"
               @click="handleRefreshSub(sub)"
             >⟳</button>
             <button
-              class="px-2 py-1 text-xs rounded hover:bg-gray-100 dark:hover:bg-gray-700 text-gray-500 dark:text-gray-400 transition-colors"
+              class="btn-icon text-sm"
               @click="openEditSub(sub)"
             >✎</button>
             <button
-              class="px-2 py-1 text-xs rounded hover:bg-red-50 dark:hover:bg-red-900 text-red-500 transition-colors"
+              class="btn-icon text-sm text-danger"
               @click="handleDeleteSub(sub)"
             >✕</button>
           </div>
@@ -313,19 +310,19 @@ watch(refreshKey, (newVal) => {
     </template>
 
     <!-- Subscription Form Modal -->
-    <div v-if="showSubForm" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" v-esc="() => showSubForm = false">
-      <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-md mx-4 p-6">
-        <h4 class="text-base font-semibold text-gray-900 dark:text-gray-100 mb-4">
+    <div v-if="showSubForm" class="modal-overlay" v-esc="() => showSubForm = false">
+      <div class="modal-panel max-w-md">
+        <h4 class="modal-title mb-4">
           {{ editingSub ? t('taskTemplate.subscription.edit') : t('taskTemplate.subscription.create') }}
         </h4>
         <div class="space-y-3">
           <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('taskTemplate.subscription.name') }}</label>
+            <label class="form-label">{{ t('taskTemplate.subscription.name') }}</label>
             <input v-model="subForm.name" :placeholder="t('taskTemplate.subscription.namePlaceholder')"
               class="input" />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('taskTemplate.subscription.url') }}</label>
+            <label class="form-label">{{ t('taskTemplate.subscription.url') }}</label>
             <input v-model="subForm.url" :placeholder="t('taskTemplate.subscription.urlPlaceholder')"
               class="input" />
           </div>
@@ -334,12 +331,12 @@ watch(refreshKey, (newVal) => {
             <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('taskTemplate.subscription.autoRefresh') }}</span>
           </label>
           <div v-if="subForm.auto_refresh">
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('taskTemplate.subscription.intervalHours') }}</label>
+            <label class="form-label">{{ t('taskTemplate.subscription.intervalHours') }}</label>
             <input v-model.number="subForm.refresh_interval_hours" type="number" min="1"
               class="input" />
           </div>
         </div>
-        <div class="flex justify-end gap-2 mt-4">
+        <div class="modal-footer">
           <button class="btn-secondary text-sm" @click="showSubForm = false">{{ t('confirm.cancel') }}</button>
           <button class="btn-primary text-sm" @click="handleSaveSub">{{ t('confirm.ok') }}</button>
         </div>
@@ -361,5 +358,5 @@ watch(refreshKey, (newVal) => {
       @close="showFormDialog = false; editingTemplate = null"
       @saved="onFormSaved"
     />
-  </div>
+  </PageContainer>
 </template>

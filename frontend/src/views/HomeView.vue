@@ -7,6 +7,8 @@ import { api } from '@/api/client'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import type { Family } from '@/types'
 
@@ -71,12 +73,12 @@ async function joinFamily() {
 </script>
 
 <template>
-  <div class="max-w-5xl mx-auto p-4">
-    <div class="mb-8">
-      <div class="flex items-center justify-between mb-3">
-        <h2 class="text-lg md:text-xl font-bold dark:text-gray-200">{{ t('home.heading') }}</h2>
+  <PageContainer>
+    <PageHeader :title="t('home.heading')">
+      <template #actions>
         <button v-if="!hasCreatedFamily" class="btn-primary" data-testid="family-create-toggle" @click="showCreate = !showCreate">{{ showCreate ? t('home.cancel') : '+ ' + t('home.createFamily') }}</button>
-      </div>
+      </template>
+    </PageHeader>
 
       <LoadingSpinner :text="t('app.loading')" v-if="loading" />
       <div v-if="!loading">
@@ -92,7 +94,7 @@ async function joinFamily() {
 
       <ErrorDisplay :error="error" @close="clearError" />
 
-      <div v-if="families.length === 0" class="text-center text-gray-400 dark:text-gray-500 py-8">{{ t('home.noFamily') }}</div>
+      <div v-if="families.length === 0" class="empty-state">{{ t('home.noFamily') }}</div>
 
       <!-- Family cards grid -->
       <div class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
@@ -130,7 +132,6 @@ async function joinFamily() {
           </div>
         </div>
       </div>
-    </div>
-    </div>
-  </div>
+      </div>
+  </PageContainer>
 </template>

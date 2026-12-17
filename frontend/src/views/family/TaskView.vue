@@ -10,6 +10,8 @@ import { useToast } from '@/composables/useToast'
 import { useLoading } from '@/composables/useLoading'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import { scheduleLabel } from '@/components/schedule/registry'
 import { archivedFilterActions, disabledFilterActions, getTriStateFilterAction, type TriStateFilter } from '@/composables/useTriStateFilters'
 import { useConfirm } from '@/composables/useConfirm'
@@ -150,7 +152,7 @@ function scheduleSummary(task: Task): string {
 </script>
 
 <template>
-  <div>
+  <PageContainer>
     <LoadingSpinner :text="t('app.loading')" v-if="loading" />
 
     <template v-else>
@@ -158,10 +160,13 @@ function scheduleSummary(task: Task): string {
 
       <!-- Content -->
       <div>
-        <div class="flex items-center gap-2 mb-3">
-          <button class="btn-primary text-sm" data-testid="task-create-btn" @click="openCreate()">+ {{ t('taskKind.create') }}</button>
-          <button class="btn-secondary text-sm" data-testid="task-template-btn" @click="showTemplatePicker = true">📋 从模板创建</button>
-          <span class="flex-1" />
+        <PageHeader :title="t('nav.tasks')">
+          <template #actions>
+            <button class="btn-primary text-sm" data-testid="task-create-btn" @click="openCreate()">+ {{ t('taskKind.create') }}</button>
+            <button class="btn-secondary text-sm" data-testid="task-template-btn" @click="showTemplatePicker = true">📋 从模板创建</button>
+          </template>
+        </PageHeader>
+        <div class="flex items-center justify-end gap-2 mb-3">
           <button
             class="text-xs px-2 py-1 rounded border transition-colors"
             :class="archivedAction.ButtonClass()"
@@ -176,7 +181,7 @@ function scheduleSummary(task: Task): string {
           >🚫 {{ disabledAction.Text(t) }}</button>
         </div>
 
-        <div v-if="filteredTasks.length === 0" class="text-center text-gray-400 py-8">{{ t('taskCard.noTasks') }}</div>
+        <div v-if="filteredTasks.length === 0" class="empty-state">{{ t('taskCard.noTasks') }}</div>
         <div class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-2 items-start">
           <TaskCard
             v-for="task in filteredTasks" :key="task.id"
@@ -213,5 +218,5 @@ function scheduleSummary(task: Task): string {
       @close="showTemplatePicker = false"
       @apply="applyTemplate"
     />
-  </div>
+  </PageContainer>
 </template>

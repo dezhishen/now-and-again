@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 
 const { t } = useI18n()
@@ -37,7 +38,8 @@ async function handleLogin() {
 </script>
 
 <template>
-  <div class="flex items-center justify-center min-h-screen px-4">
+  <PageContainer fluid>
+  <div class="min-h-full flex items-center justify-center p-4">
     <div class="card w-full max-w-md">
       <h1 class="text-2xl font-bold text-center mb-6 dark:text-gray-200">{{ t('login.heading') }}</h1>
       <form @submit.prevent="handleLogin" class="flex flex-col gap-3">
@@ -68,4 +70,5 @@ async function handleLogin() {
       </p>
     </div>
   </div>
+  </PageContainer>
 </template>

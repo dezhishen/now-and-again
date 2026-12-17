@@ -9,6 +9,8 @@ import { useLoading } from '@/composables/useLoading'
 import { useConfirm } from '@/composables/useConfirm'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import PageContainer from '@/components/PageContainer.vue'
 import type { FamilyMember, FamilyRole } from '@/types'
 
 const { t } = useI18n()
@@ -87,7 +89,8 @@ async function reviewRequest(userId: string, action: 'active' | 'rejected') {
 </script>
 
 <template>
-  <div>
+  <PageContainer>
+    <PageHeader :title="t('members.heading')" />
 
     <ErrorDisplay :error="error" @close="clearError" />
 
@@ -114,7 +117,7 @@ async function reviewRequest(userId: string, action: 'active' | 'rejected') {
 
     <!-- Members Tab -->
     <div v-if="activeTab === 'members'">
-      <div v-if="members.length === 0" class="text-center text-gray-400 py-8">{{ t('members.empty') }}</div>
+      <div v-if="members.length === 0" class="empty-state">{{ t('members.empty') }}</div>
       <div v-for="m in members" :key="m.id" class="card mb-2 flex items-center justify-between gap-3">
         <div class="flex items-center gap-3 min-w-0">
           <div class="w-9 h-9 rounded-full bg-primary/20 flex items-center justify-center text-primary font-bold text-sm flex-shrink-0">
@@ -131,7 +134,7 @@ async function reviewRequest(userId: string, action: 'active' | 'rejected') {
             <select
               :value="m.role"
               :disabled="loading[m.user_id]"
-              class="text-xs border border-gray-200 dark:border-gray-600 rounded px-2 py-1 bg-white dark:bg-gray-700 dark:text-gray-200"
+              class="input w-auto text-xs py-1 px-2"
               @change="changeRole(m.user_id, ($event.target as HTMLSelectElement).value as FamilyRole)"
             >
               <option v-for="r in assignableRoles" :key="r.Role()" :value="r.Role()">{{ t(r.LabelKey()) }}</option>
@@ -143,7 +146,7 @@ async function reviewRequest(userId: string, action: 'active' | 'rejected') {
           <button
             v-if="canManage && !getFamilyRoleDef(m.role).IsOwner() && m.user_id !== auth.user?.id"
             :disabled="loading[m.user_id]"
-            class="text-xs px-2 py-1 rounded text-danger hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
+            class="btn-ghost text-xs text-danger"
             @click="removeMember(m.user_id)"
           >{{ t('members.remove') }}</button>
         </div>
@@ -178,5 +181,5 @@ async function reviewRequest(userId: string, action: 'active' | 'rejected') {
       </div>
     </div>
     </template>
-  </div>
+  </PageContainer>
 </template>
