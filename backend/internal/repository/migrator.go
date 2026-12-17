@@ -50,7 +50,7 @@ func (m Migration) checksum() string {
 	if m.Checksum != "" {
 		return m.Checksum
 	}
-	h := sha256.Sum256([]byte(fmt.Sprintf("%d:%s", m.Version, m.Name)))
+	h := sha256.Sum256(fmt.Appendf(nil, "%d:%s", m.Version, m.Name))
 	return hex.EncodeToString(h[:])
 }
 

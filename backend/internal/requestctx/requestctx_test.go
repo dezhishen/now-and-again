@@ -49,6 +49,7 @@ func TestNilAndBackground(t *testing.T) {
 	if UserID(context.Background()) != "" || FamilyID(context.Background()) != "" || RequestTimezone(context.Background()) != "" {
 		t.Fatal("background context should return empty scope")
 	}
-	// Must not panic on nil.
-	_ = ScopeFrom(nil)
+	// Must not panic on a nil context.
+	var nilCtx context.Context
+	_ = ScopeFrom(nilCtx)
 }
