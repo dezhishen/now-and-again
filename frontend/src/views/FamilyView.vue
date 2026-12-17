@@ -64,30 +64,47 @@ function findNav(id: string) {
   return NAV_ITEMS.find(n => n.id === id)
 }
 
-function openTab(id: string) {
-  const nav = findNav(id)
-  if (!nav) return
+function tabIdFromRouteName(routeName: unknown): string {
+  const name = typeof routeName === 'string' ? routeName : ''
+  if (!name.startsWith('family-')) return 'dashboard'
+  const id = name.slice('family-'.length)
+  return findNav(id) ? id : 'dashboard'
+}
 
+function ensureTab(id: string): Tab | undefined {
+  const nav = findNav(id)
+  if (!nav) return undefined
+  const existing = tabs.value.find(t => t.id === id)
+  if (existing) return existing
+  const tab: Tab = { id: nav.id, labelKey: nav.labelKey, icon: nav.icon, component: nav.component }
+  if (id === 'dashboard') {
+    tabs.value.unshift(tab)
+  } else {
+    tabs.value.push(tab)
+  }
+  return tab
+}
+
+function syncRoute(id: string) {
+  const targetName = `family-${id}`
+  if (route.name !== targetName) {
+    router.replace({ name: targetName })
+  }
+}
+
+function activateTab(id: string, updateRoute = true) {
+  const tab = ensureTab(id)
+  if (!tab) return
+  activeTabId.value = tab.id
+  if (updateRoute) syncRoute(tab.id)
+}
+
+function openTab(id: string) {
   if (id === 'calendar') {
     window.open('/calendar', '_blank')
     return
   }
-
-  // Activate existing tab or create new one
-  const existing = tabs.value.find(t => t.id === id)
-  if (existing) {
-    activeTabId.value = id
-  } else if (id === 'dashboard') {
-    // Dashboard always goes first
-    tabs.value.unshift({ id: nav.id, labelKey: nav.labelKey, icon: nav.icon, component: nav.component })
-    activeTabId.value = id
-  } else {
-    tabs.value.push({ id: nav.id, labelKey: nav.labelKey, icon: nav.icon, component: nav.component })
-    activeTabId.value = id
-  }
-
-  // Update URL without navigation
-  router.replace({ name: `family-${id}` })
+  activateTab(id)
 }
 
 function closeTab(id: string) {
@@ -96,13 +113,17 @@ function closeTab(id: string) {
   if (idx === -1) return
   tabs.value.splice(idx, 1)
   if (activeTabId.value === id) {
-    activeTabId.value = tabs.value[Math.min(idx, tabs.value.length - 1)]?.id || ''
-  }
-  if (!activeTabId.value) {
-    // Default to dashboard
-    openTab('dashboard')
+    const nextId = tabs.value[Math.min(idx, tabs.value.length - 1)]?.id || 'dashboard'
+    activateTab(nextId)
   }
 }
+
+watch(() => route.name, (name) => {
+  const tabId = tabIdFromRouteName(name)
+  if (activeTabId.value !== tabId) {
+    activateTab(tabId, false)
+  }
+})
 
 onMounted(async () => {
   try {
@@ -111,16 +132,11 @@ onMounted(async () => {
     isFamilyAdmin.value = getFamilyRoleDef(me?.role).CanManage()
   } catch { /* */ }
 
-  // Always ensure dashboard is the first tab (only if not already open)
-  if (!tabs.value.find(t => t.id === 'dashboard')) {
-    openTab('dashboard')
-  }
-
-  // Open tab based on current route
-  const routeName = (route.name as string) || ''
-  const tabId = routeName.startsWith('family-') ? routeName.replace('family-', '') : 'dashboard'
-  if (tabId !== 'dashboard' && !tabs.value.find(t => t.id === tabId)) {
-    openTab(tabId)
+  const initialTabId = tabIdFromRouteName(route.name)
+  ensureTab('dashboard')
+  activateTab(initialTabId, false)
+  if (route.name !== `family-${initialTabId}`) {
+    syncRoute(initialTabId)
   }
 })
 
@@ -171,8 +187,9 @@ async function leaveFamily() {
         <button
           v-for="tab in tabs" :key="tab.id"
           class="tab group"
+          :data-testid="'family-tab-' + tab.id"
           :class="{ active: activeTabId === tab.id }"
-          @click="activeTabId = tab.id"
+          @click="openTab(tab.id)"
         >
           <span class="truncate">{{ tab.icon }} {{ t(tab.labelKey) }}</span>
           <span class="ml-1 w-4 h-4 rounded-full flex items-center justify-center text-[10px] opacity-0 group-hover:opacity-100 hover:bg-gray-200 dark:hover:bg-gray-600 transition-opacity flex-shrink-0" v-if="tab.id !== 'dashboard'" @click.stop="closeTab(tab.id)">✕</span>

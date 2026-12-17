@@ -20,6 +20,7 @@ const router = createRouter({
       children: [
         { path: '', name: 'family-dashboard', component: () => import('@/views/family/DashboardView.vue') },
         { path: 'groups', name: 'family-groups', component: () => import('@/views/family/GroupListView.vue') },
+        { path: 'locations', name: 'family-locations', component: () => import('@/views/family/LocationManageView.vue') },
         { path: 'members', name: 'family-members', component: () => import('@/views/family/MemberListView.vue') },
         { path: 'floor-plan', name: 'family-floor-plan', component: () => import('@/views/family/FloorPlanView.vue') },
         { path: 'tasks', name: 'family-tasks', component: () => import('@/views/family/TaskView.vue') },
