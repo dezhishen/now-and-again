@@ -133,7 +133,7 @@ frontend/
 | 上一条待办策略 | `pkg/todopolicy/` | 任务表单策略下拉 | keep, update_time, skip, allow_multiple |
 | ICS 鉴权类型 | `internal/service/ics_auth_*.go` | `views/family/icsAuthRegistry.ts` | api_key, basic |
 | Hook 实现 | `pkg/hook/<name>/`（内置经 `pkg/hook/builtin` 引入） | 任务表单「进阶配置」/ 家庭设置页 Webhook 编辑器 | webhook |
-| 通知渠道 | `pkg/notification/<name>/`（内置经 `pkg/notification/builtin` 引入） | 预留：按插件 Schema 动态渲染 | email |
+| 通知渠道 | `pkg/notification/<name>/`（内置经 `pkg/notification/builtin` 引入） | 家庭设置页通知渠道管理（按插件 Schema 动态渲染） | email |
 
 新增类型只需实现接口并注册（`init()` 自动注册），无需修改任何现有代码。
 
