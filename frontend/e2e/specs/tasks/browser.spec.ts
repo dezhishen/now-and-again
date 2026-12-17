@@ -107,3 +107,23 @@ test.describe('待办流程', () => {
     expect(todos.some((x: any) => x.status === 'pending')).toBeTruthy();
   });
 });
+
+test.describe('家庭页签路由', () => {
+  test.beforeEach(async ({ page }) => { await loginEnter(page); });
+
+  test('点击标签会同步路由，刷新后保持当前页签', async ({ page }) => {
+    await page.locator('[data-testid="family-nav-settings"]').click();
+    await expect(page).toHaveURL(/\/family\/settings$/);
+
+    await page.locator('[data-testid="family-tab-dashboard"]').click();
+    await expect(page).toHaveURL(/\/family$/);
+    await expect(page.locator('[data-testid="family-tab-dashboard"]')).toHaveClass(/active/);
+
+    await page.reload();
+    await expect(page.locator('[data-testid="family-tab-dashboard"]')).toHaveClass(/active/);
+    await expect(page).toHaveURL(/\/family$/);
+
+    await page.locator('[data-testid="family-nav-locations"]').click();
+    await expect(page).toHaveURL(/\/family\/locations$/);
+  });
+});
