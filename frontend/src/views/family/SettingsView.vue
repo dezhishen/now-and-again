@@ -12,6 +12,7 @@ import { copyWithToast } from '@/composables/useClipboard'
 import { COMMON_TIMEZONES, getDeviceTimezone, isValidTimezone } from '@/composables/timezone'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import WebhookListEditor from '@/components/WebhookListEditor.vue'
+import NotificationChannelManager from '@/components/NotificationChannelManager.vue'
 import { formToWebhookInput, validateWebhookForms, webhooksToForms, type WebhookForm } from '@/composables/useWebhookForm'
 import { ApiRequestError } from '@/types'
 import type { Family, Task, Webhook } from '@/types'
@@ -208,6 +209,13 @@ async function copyInviteCode() {
           {{ webhooksSaving ? t('app.saving') : webhooksSaved ? t('settingsPage.webhooksSaved') : t('settingsPage.saveWebhooks') }}
         </button>
       </div>
+    </div>
+
+    <!-- Notification Channels -->
+    <div class="card mb-4">
+      <label class="text-sm text-gray-400 mb-2 block">{{ t('settingsPage.notificationChannels') }}</label>
+      <p class="text-xs text-gray-400 mb-3">{{ t('settingsPage.notificationChannelsHint') }}</p>
+      <NotificationChannelManager />
     </div>
 
     <!-- Danger Zone -->

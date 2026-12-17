@@ -387,3 +387,61 @@ export interface WebhookInput {
   events?: string[]
   excluded_task_ids?: string[]
 }
+
+// ─── Notification ────────────────────────────────────────────────
+
+export interface NotificationConfigOption {
+  label: string
+  value: string
+}
+
+export interface NotificationConfigField {
+  key: string
+  label: string
+  type: string
+  required?: boolean
+  default?: string
+  placeholder?: string
+  description?: string
+  options?: NotificationConfigOption[]
+}
+
+export interface NotificationChannelPlugin {
+  name: string
+  display_name: string
+  description?: string
+  config_schema: NotificationConfigField[]
+}
+
+export interface NotificationChannel {
+  id: string
+  family_id: string
+  name: string
+  channel: string
+  enabled: boolean
+  config: Record<string, any>
+  sort_order: number
+  created_at?: string
+  updated_at?: string
+}
+
+export interface NotificationChannelInput {
+  name: string
+  channel: string
+  enabled: boolean
+  config: Record<string, any>
+  sort_order?: number
+}
+
+export interface NotificationChannelTestRequest {
+  title?: string
+  content?: string
+}
+
+export interface NotificationSendResult {
+  channel_id: string
+  channel_name: string
+  channel: string
+  success: boolean
+  error?: string
+}
