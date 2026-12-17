@@ -16,6 +16,14 @@ export interface TaskKindDef {
   todoBadgeKey?: I18nKey
   labelKey: I18nKey
   createLabelKey: I18nKey
+  /** Tailwind background class for template kind badges. */
+  badgeClass?: string
+  /** Tailwind background class for calendar events and legend. */
+  calendarColorClass?: string
+  /** Marks this kind as the default used when kind is omitted. */
+  isDefault?: boolean
+  /** Display order in kind selectors/menus. */
+  order?: number
   defaultCheckItems?: any[]
   /** 从 { task, extra } 生成 display_summary。插件自行解析 extra。 */
   buildDisplaySummary?: (taskWithExtra: { task: any; extra: any }) => string
@@ -31,9 +39,16 @@ export interface TaskKindDef {
 }
 
 const kinds: Record<string, TaskKindDef> = {}
+let defaultKind = ''
+
+export function getDefaultTaskKind(): string {
+  if (defaultKind) return defaultKind
+  return getTaskKinds()[0]?.kind || ''
+}
 
 export function registerTaskKind(kind: string, def: TaskKindDef) {
   kinds[kind] = def
+  if (def.isDefault) defaultKind = kind
 }
 
 export function getTaskKind(kind: string): TaskKindDef | undefined {
@@ -68,6 +83,14 @@ export function getCreateLabelKey(kind: string): string {
   return kinds[kind]?.createLabelKey || 'taskKind.create'
 }
 
+export function getTaskKindBadgeClass(kind: string): string {
+  return kinds[kind]?.badgeClass || 'bg-blue-400'
+}
+
+export function getTaskKindColor(kind: string): string {
+  return kinds[kind]?.calendarColorClass || 'bg-gray-500'
+}
+
 export function getDefaultCheckItems(kind: string): any[] | undefined {
   return kinds[kind]?.defaultCheckItems
 }
@@ -84,6 +107,20 @@ export function parseExtra(kind: string, extra: any): any[] {
   return kinds[kind]?.parseExtra?.(extra) || []
 }
 
-export function getTaskKinds(): { kind: string; labelKey: I18nKey }[] {
-  return Object.entries(kinds).map(([kind, def]) => ({ kind, labelKey: def.labelKey }))
+export function getTaskKinds(): {
+  kind: string
+  labelKey: I18nKey
+  order: number
+  calendarColorClass?: string
+  isDefault?: boolean
+}[] {
+  return Object.entries(kinds)
+    .map(([kind, def]) => ({
+      kind,
+      labelKey: def.labelKey,
+      order: def.order ?? 1000,
+      calendarColorClass: def.calendarColorClass,
+      isDefault: def.isDefault,
+    }))
+    .sort((a, b) => a.order - b.order)
 }

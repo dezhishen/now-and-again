@@ -7,13 +7,24 @@ const stored = localStorage.getItem(STORAGE_KEY) as Theme | null
 const theme = ref<Theme>(stored || 'auto')
 const isDark = ref(false)
 
+interface ThemeAction {
+  ResolveDark(systemDark: boolean): boolean
+  Label(): string
+  Title(): string
+}
+
+const THEME_ACTIONS: Record<Theme, ThemeAction> = {
+  light: { ResolveDark: () => false, Label: () => '☀️', Title: () => '浅色模式' },
+  dark: { ResolveDark: () => true, Label: () => '🌙', Title: () => '深色模式' },
+  auto: { ResolveDark: systemDark => systemDark, Label: () => '💻', Title: () => '跟随系统' },
+}
+
+function themeActionFor(value: Theme): ThemeAction {
+  return THEME_ACTIONS[value] || THEME_ACTIONS.auto
+}
+
 function applyTheme() {
-  let dark: boolean
-  if (theme.value === 'auto') {
-    dark = window.matchMedia('(prefers-color-scheme: dark)').matches
-  } else {
-    dark = theme.value === 'dark'
-  }
+  const dark = themeActionFor(theme.value).ResolveDark(window.matchMedia('(prefers-color-scheme: dark)').matches)
   isDark.value = dark
   document.documentElement.classList.toggle('dark', dark)
 }
@@ -24,25 +35,11 @@ watchEffect(() => {
   applyTheme()
 })
 
-window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
-  if (theme.value === 'auto') applyTheme()
-})
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => applyTheme())
 
 export function useDark() {
-  const label = computed(() => {
-    switch (theme.value) {
-      case 'light': return '☀️'
-      case 'dark': return '🌙'
-      case 'auto': return '💻'
-    }
-  })
-  const title = computed(() => {
-    switch (theme.value) {
-      case 'light': return '浅色模式'
-      case 'dark': return '深色模式'
-      case 'auto': return '跟随系统'
-    }
-  })
+  const label = computed(() => themeActionFor(theme.value).Label())
+  const title = computed(() => themeActionFor(theme.value).Title())
 
   function cycle() {
     const order: Theme[] = ['light', 'dark', 'auto']

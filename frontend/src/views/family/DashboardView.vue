@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import {computed, inject, onMounted, ref, type Ref, watch} from 'vue'
 import { useAuthStore } from '@/stores/auth'
+import { useFamilyStore } from '@/stores/family'
 import { useI18n } from '@/i18n'
+import { getTodoStatusAction, todoStatusToastKey } from '@/composables/useTodoStatuses'
 import { api } from '@/api/client'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import { useToast } from '@/composables/useToast'
@@ -11,12 +13,13 @@ import { copyWithToast } from '@/composables/useClipboard'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import { getTodoActions, getTodoInfo, getTodoBadgeKey } from '@/composables/useTaskKinds'
 import { initTaskKinds } from '@/components/tasks/init'
-import type { Family, Todo } from '@/types'
+import type { Todo } from '@/types'
 
 initTaskKinds()
 
 const { t, td, locale } = useI18n()
 const auth = useAuthStore()
+const familyStore = useFamilyStore()
 const localeCode = computed(() => locale.value)
 const toast = useToast()
 const familyId = () => auth.activeFamilyId || ''
@@ -27,7 +30,7 @@ const refreshKey = inject<Ref<string>>('refreshKey', ref(''))
 const activeTab = ref<'todos' | 'overview'>('todos')
 const { loading, withLoading } = useLoading()
 const { error, setError, clearError } = useErrorHandler()
-const family = ref<Family | null>(null)
+const family = computed(() => familyStore.activeFamily)
 const memberCount = ref(0)
 const groupCount = ref(0)
 const todos = ref<Todo[]>([])
@@ -69,7 +72,7 @@ async function submitRemark() {
     const status = remarkStatus.value as 'done' | 'skipped'
     await api.put('/todos/' + todo.id, { todo: { status, remark: remarkText.value } })
     await withLoading(loadTodos)
-    toast.success(status === 'done' ? t('dashboard.completed') : t('dashboard.skipped'))
+    toast.success(t(todoStatusToastKey(status)))
     showRemark.value = false
   } catch (e: any) { setError(e) }
   finally { remarkSubmitting.value = false }
@@ -83,7 +86,7 @@ async function completeTodoDirect(todo: Todo, status: string) {
   try {
     await api.put('/todos/' + todo.id, { todo: { status: status as 'done' | 'skipped' } })
     await withLoading(loadTodos)
-    toast.success(status === 'done' ? t('dashboard.completed') : t('dashboard.skipped'))
+    toast.success(t(todoStatusToastKey(status)))
   } catch (e: any) { setError(e) }
   finally {
     const next = new Set(processingTodos.value)
@@ -101,7 +104,7 @@ async function loadAll() {
     await Promise.all([
       loadTodos(),
       loadLocations(),
-      (async () => { try { family.value = await api.get<Family>('/families/' + familyId()) } catch { /* */ } })(),
+      familyStore.ensureActiveFamily(familyId()),
       (async () => { try { memberCount.value = (await api.get<any[]>('/members')).length } catch { /* */ } })(),
       (async () => { try { groupCount.value = (await api.get<any[]>('/groups')).length } catch { /* */ } })(),
     ])
@@ -192,7 +195,7 @@ onMounted(() => { loadAll() })
               <span v-else class="invisible">.</span>
             </p>
             <p class="text-xs text-gray-400 dark:text-gray-500 italic h-5 truncate" :title="todo.remark || ''">
-              <template v-if="todo.status !== 'pending' && todo.remark">💬 {{ todo.remark }}</template>
+              <template v-if="getTodoStatusAction(todo.status).ShowRemark() && todo.remark">💬 {{ todo.remark }}</template>
               <span v-else class="invisible">.</span>
             </p>
           </div>

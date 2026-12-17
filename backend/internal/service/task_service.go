@@ -5,22 +5,24 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 
+	"github.com/dezhishen/now-and-again/backend/internal/apperr"
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
+	"github.com/dezhishen/now-and-again/backend/internal/requestctx"
 	"github.com/dezhishen/now-and-again/backend/pkg/logger"
-	"github.com/dezhishen/now-and-again/backend/pkg/scheduler"
+	"github.com/dezhishen/now-and-again/backend/pkg/schedule"
 	"github.com/dezhishen/now-and-again/backend/pkg/taskkind"
 	"github.com/dezhishen/now-and-again/backend/pkg/timeutil"
+	"github.com/dezhishen/now-and-again/backend/pkg/todopolicy"
 	"github.com/dezhishen/now-and-again/backend/pkg/types"
 	"gorm.io/gorm"
 
-	// Blank imports trigger init() registration of task kind handlers.
-	_ "github.com/dezhishen/now-and-again/backend/pkg/taskkind/chain"
-	_ "github.com/dezhishen/now-and-again/backend/pkg/taskkind/inspection"
-	_ "github.com/dezhishen/now-and-again/backend/pkg/taskkind/simple"
+	// 插件目录自动汇总所有任务类型插件；新增类型只需在 builtin 子目录新增注册文件。
+	_ "github.com/dezhishen/now-and-again/backend/pkg/taskkind/builtin"
 )
 
 type TaskService struct {
@@ -28,25 +30,32 @@ type TaskService struct {
 }
 
 type _taskStorage struct {
-	repo        *repository.TaskRepo
+	repo        repository.TaskStore
+	uow         repository.UnitOfWork
 	taskManager *taskkind.TaskManager
 }
 
 // taskOrchestrator bundles the shared dependencies for TaskService and TodoService.
 type taskOrchestrator struct {
-	repo        *repository.TaskRepo
-	familyRepo  *repository.FamilyRepo
+	repo        repository.TaskStore
+	uow         repository.UnitOfWork
+	familyRepo  familyStore
 	taskManager *taskkind.TaskManager
 	taskStorage taskkind.TaskStorage
+	taskSched   TaskScheduler
+	clock       Clock
 }
 
-func newTaskOrchestrator(repo *repository.TaskRepo, familyRepo *repository.FamilyRepo) *taskOrchestrator {
+func newTaskOrchestrator(repo repository.TaskRepository, familyRepo familyStore) *taskOrchestrator {
 	o := &taskOrchestrator{
 		repo:        repo,
+		uow:         repo,
 		familyRepo:  familyRepo,
 		taskManager: taskkind.GetManager(),
+		taskSched:   defaultTaskScheduler{},
+		clock:       systemClock{},
 	}
-	o.taskStorage = &_taskStorage{repo: repo, taskManager: o.taskManager}
+	o.taskStorage = &_taskStorage{repo: repo, uow: repo, taskManager: o.taskManager}
 	return o
 }
 
@@ -79,6 +88,11 @@ func (s *_taskStorage) UpdateTaskFields(task *repository.TaskModel) error {
 // CreateNoRootTask creates a non-root task and triggers its kind's SaveExtra handler.
 func (s *_taskStorage) CreateNoRootTask(task *repository.TaskModel, extra any) error {
 	task.IsRoot = false
+	if task.Timezone == "" && task.RootTaskID != "" {
+		if root, err := s.repo.FindTaskByID(task.RootTaskID); err == nil && root != nil {
+			task.Timezone = root.Timezone
+		}
+	}
 	if err := s.repo.CreateTask(task); err != nil {
 		return err
 	}
@@ -112,7 +126,7 @@ func (s *_taskStorage) DeleteNonRootTask(taskID string) error {
 
 func (s *_taskStorage) CreateTodo(taskID string, displaySummary string) (*repository.TodoModel, error) {
 	var todo *repository.TodoModel
-	err := s.repo.Tx(func(tx *repository.TaskRepo) error {
+	err := s.withinTx(func(tx repository.TaskStore) error {
 		task, err := tx.FindTaskByID(taskID)
 		if err != nil {
 			return err
@@ -136,6 +150,7 @@ func (s *_taskStorage) CreateTodo(taskID string, displaySummary string) (*reposi
 		}
 
 		now := timeutil.Now()
+		anchor := taskScheduleAnchor(task, now)
 		todo = &repository.TodoModel{
 			BaseModel:      repository.BaseModel{ID: newID},
 			TaskID:         taskID,
@@ -145,8 +160,8 @@ func (s *_taskStorage) CreateTodo(taskID string, displaySummary string) (*reposi
 			RootID:         rootID,
 			AssignedTo:     sql.NullString{String: task.CreatedBy, Valid: task.CreatedBy != ""},
 			Status:         string(types.TodoStatusPending),
-			DueStart:       now,
-			DueDate:        now.Add(24 * time.Hour),
+			DueStart:       anchor,
+			DueDate:        calcDueDate(anchor, task.ScheduleType, task.ScheduleData, task.Duration),
 			DisplaySummary: sql.NullString{String: displaySummary, Valid: displaySummary != ""},
 			TaskName:       task.Name,
 			TaskKind:       task.Kind,
@@ -156,11 +171,21 @@ func (s *_taskStorage) CreateTodo(taskID string, displaySummary string) (*reposi
 	return todo, err
 }
 
+// withinTx runs fn inside a transaction when the underlying store supports it.
+// A storage created from an active transaction already has transactional
+// semantics, so no nested transaction is opened.
+func (s *_taskStorage) withinTx(fn func(repository.TaskStore) error) error {
+	if s.uow != nil {
+		return s.uow.WithinTx(fn)
+	}
+	return fn(s.repo)
+}
+
 func (s *_taskStorage) LookupHandler(kind string) taskkind.Handler {
 	return s.taskManager.Get(kind)
 }
 
-func NewTaskService(repo *repository.TaskRepo, familyRepo *repository.FamilyRepo) *TaskService {
+func NewTaskService(repo repository.TaskRepository, familyRepo familyStore) *TaskService {
 	svc := &TaskService{taskOrchestrator: newTaskOrchestrator(repo, familyRepo)}
 	svc._init()
 	return svc
@@ -224,108 +249,21 @@ func (s *TaskService) TriggerTask(ctx context.Context, taskID uuid.UUID) error {
 }
 
 func (s *TaskService) registerToScheduler(task *repository.TaskModel) {
-	if !task.Enabled {
-		scheduler.Unschedule(task.ID)
-		return
-	}
-	// 非根任务由插件自行管理，不进入全局调度器
-	if !task.IsRoot {
-		return
-	}
-	// 已过期的 one-shot 任务不调度
-	if task.ScheduleType == "once" && task.Archived {
-		return
-	}
-	if err := scheduler.Schedule(scheduler.TaskInfo{
-		TaskID:       task.ID,
-		ScheduleType: task.ScheduleType,
-		ScheduleData: task.ScheduleData,
-		OnFire: func(taskID string, triggeredAt time.Time) error {
-			return s.onTaskTriggered(taskID, task.FamilyID)
-		},
-	}); err != nil {
-		logger.Warnf("scheduler: register task %s (%s) failed: %v", task.ID, task.ScheduleType, err)
-	}
+	s.dispatcher().register(task)
 }
 
-func (s *TaskService) onTaskTriggered(taskID, familyID string) error {
-	// Double-check: don't create todo for disabled or deleted tasks.
-	task, err := s.repo.FindTaskByID(taskID)
-	if err != nil || task == nil || !task.Enabled {
-		return nil
-	}
-	if err := s.createTodo(taskID, familyID, false); err != nil {
-		return err
-	}
-	// One-shot tasks are archived after their single fire.
-	if task.ScheduleType == "once" {
-		_ = s.repo.ArchiveTask(taskID)
-	}
-	return nil
+// onTaskTriggered delegates to taskDispatch; kept for focused service tests.
+func (s *TaskService) onTaskTriggered(taskID, familyID string, triggeredAt time.Time) error {
+	return s.dispatcher().onTaskTriggered(taskID, familyID, triggeredAt)
 }
 
 func (s *TaskService) createTodo(taskID, familyID string, force bool) error {
-	return s.repo.Tx(func(tx *repository.TaskRepo) error {
-		return s.createTodoWithTx(tx, taskID, familyID, force)
-	})
+	return s.dispatcher().createTodo(taskID, familyID, force)
 }
 
+// createTodoWithTx delegates to taskDispatch; kept for dedup tests.
 func (s *TaskService) createTodoWithTx(tx *repository.TaskRepo, taskID, familyID string, force bool) error {
-	now := timeutil.Now()
-
-	task, err := tx.FindTaskByID(taskID)
-	if err != nil {
-		return err
-	}
-
-	// Pre-generate ID so it can be used for active_todo_id atomic claim
-	newID := uuid.New().String()
-
-	if !force {
-		// First防线（仅根任务）：整棵树还有 pending 就不开新轮次
-		if task.IsRoot {
-			has, _ := tx.HasPendingTodoByRootID(task.ID)
-			if has {
-				return nil
-			}
-		}
-
-		// Second防线（所有任务）：原子占用 active_todo_id
-		ok, _ := tx.SetActiveTodoID(taskID, newID)
-		if !ok {
-			return nil
-		}
-	}
-
-	// Anchor to scheduled time (e.g. daily at 11:00) instead of "now",
-	// so completing a todo early or late does not drift the next occurrence.
-	anchor := scheduleNextTime(task.ScheduleType, task.ScheduleData)
-	dueDate := calcDueDate(anchor, task.ScheduleType, task.ScheduleData, task.Duration)
-
-	rootID := task.ID
-	if task.RootTaskID != "" {
-		rootID = task.RootTaskID
-	}
-
-	todo := &repository.TodoModel{
-		BaseModel:  repository.BaseModel{ID: newID},
-		TaskID:     taskID,
-		FamilyID:   familyID,
-		GroupID:    task.GroupID,
-		LocationID: task.LocationID,
-		RootID:     rootID,
-		DueStart:   anchor,
-		DueDate:    dueDate,
-		Status:     string(types.TodoStatusPending),
-		TaskName:   task.Name,
-		TaskKind:   task.Kind,
-	}
-	if err := tx.CreateTodo(todo); err != nil {
-		return err
-	}
-	// Log system-generated todo creation so it appears in task logs.
-	tx.CreateLog(taskID, "generated", fmt.Sprintf("系统自动生成待办: %s", task.Name))
-	return tx.UpdateLastTodoAt(taskID, now)
+	return s.dispatcher().createTodoWithTx(tx, taskID, familyID, force)
 }
 
 // ─── Task Template ───────────────────────────────────────────────
@@ -333,6 +271,9 @@ func (s *TaskService) createTodoWithTx(tx *repository.TaskRepo, taskID, familyID
 func (s *TaskService) GetTask(ctx context.Context, taskID uuid.UUID) (*types.Task, error) {
 	t, err := s.repo.FindTaskByID(taskID.String())
 	if err != nil {
+		return nil, err
+	}
+	if err := requireActiveFamily(ctx, t.FamilyID); err != nil {
 		return nil, err
 	}
 	return taskModelToType(t), nil
@@ -343,6 +284,9 @@ func (s *TaskService) GetTaskWithExtra(ctx context.Context, taskID uuid.UUID) (*
 	if err != nil {
 		return nil, err
 	}
+	if err := requireActiveFamily(ctx, t.FamilyID); err != nil {
+		return nil, err
+	}
 	result := &types.TaskWithExtra{Task: taskModelToType(t)}
 	if h := s.taskManager.Get(t.Kind); h != nil {
 		result.Extra, _ = h.GetExtra(s.taskStorage, t)
@@ -351,24 +295,41 @@ func (s *TaskService) GetTaskWithExtra(ctx context.Context, taskID uuid.UUID) (*
 }
 
 func (s *TaskService) Create(ctx context.Context, familyID uuid.UUID, req *types.CreateTaskRequest) (*types.Task, error) {
-	userID := ctx.Value("user_id").(string)
+	userID := requestctx.UserID(ctx)
 	kind := taskkind.NormalizeKind(req.Task.Kind)
-	dataJSON, _ := json.Marshal(req.Task.ScheduleData)
-	t := &repository.TaskModel{
-		FamilyID:       familyID.String(),
-		GroupID:        sql.NullString{String: req.Task.GroupID, Valid: req.Task.GroupID != ""},
-		LocationID:     sql.NullString{String: req.Task.LocationID, Valid: req.Task.LocationID != ""},
-		IsRoot:         true,
-		Name:           req.Task.Name,
-		ScheduleType:   req.Task.ScheduleType,
-		ScheduleData:   string(dataJSON),
-		Duration:       req.Task.Duration,
-		Enabled:        true,
-		Kind:           kind,
-		DisplaySummary: sql.NullString{String: req.Task.DisplaySummary, Valid: req.Task.DisplaySummary != ""},
-		CreatedBy:      userID,
+	if err := timeutil.ValidateTimezone(req.Task.Timezone); err != nil {
+		return nil, apperr.Validation(err.Error())
 	}
-	if err := s.repo.Tx(func(tx *repository.TaskRepo) error {
+	rawJSON, err := json.Marshal(req.Task.ScheduleData)
+	if err != nil {
+		return nil, apperr.Wrap(apperr.KindValidation, "invalid schedule_data", err)
+	}
+	scheduleData, scheduledAt, err := normalizeTaskSchedule(req.Task.ScheduleType, string(rawJSON), req.Task.Timezone, s.now())
+	if err != nil {
+		return nil, err
+	}
+	strategy, err := normalizePreviousTodoStrategy(req.Task.PreviousTodoStrategy)
+	if err != nil {
+		return nil, err
+	}
+	t := &repository.TaskModel{
+		FamilyID:             familyID.String(),
+		GroupID:              sql.NullString{String: req.Task.GroupID, Valid: req.Task.GroupID != ""},
+		LocationID:           sql.NullString{String: req.Task.LocationID, Valid: req.Task.LocationID != ""},
+		IsRoot:               true,
+		Name:                 req.Task.Name,
+		ScheduleType:         req.Task.ScheduleType,
+		ScheduleData:         scheduleData,
+		Timezone:             req.Task.Timezone,
+		ScheduledAt:          scheduledAt,
+		Duration:             req.Task.Duration,
+		PreviousTodoStrategy: strategy,
+		Enabled:              true,
+		Kind:                 kind,
+		DisplaySummary:       sql.NullString{String: req.Task.DisplaySummary, Valid: req.Task.DisplaySummary != ""},
+		CreatedBy:            userID,
+	}
+	if err := s.uow.WithinTx(func(tx repository.TaskStore) error {
 		if err := tx.CreateTask(t); err != nil {
 			return err
 		}
@@ -393,18 +354,30 @@ func (s *TaskService) Create(ctx context.Context, familyID uuid.UUID, req *types
 }
 
 func (s *TaskService) Trigger(ctx context.Context, taskID uuid.UUID) error {
-	userID := ctx.Value("user_id").(string)
+	userID := requestctx.UserID(ctx)
 	task, err := s.repo.FindTaskByID(taskID.String())
 	if err != nil {
 		return err
 	}
+	if err := requireActiveFamily(ctx, task.FamilyID); err != nil {
+		return err
+	}
 	if !task.Enabled {
-		return fmt.Errorf("禁用的任务无法生成待办，请先启用")
+		return apperr.BadRequest("禁用的任务无法生成待办，请先启用")
 	}
 
-	// Avoid duplicate: don't create another todo if one is already pending today.
-	if has, _ := s.repo.HasPendingTodoForTaskToday(taskID.String(), timeutil.Now()); has {
-		return fmt.Errorf("今天已有待办，无需重复生成")
+	// Avoid duplicate: don't create another todo if one is already pending
+	// during "today" in the task's own timezone.
+	tz := task.Timezone
+	if timeutil.ValidateTimezone(tz) != nil {
+		tz = "UTC"
+	}
+	dayStart, dayEnd, err := schedule.DayBounds(tz, s.now())
+	if err != nil {
+		dayStart, dayEnd, _ = schedule.DayBounds("UTC", s.now())
+	}
+	if has, _ := s.repo.HasPendingTodoForTaskInRange(taskID.String(), dayStart, dayEnd); has {
+		return apperr.Conflict("今天已有待办，无需重复生成")
 	}
 
 	s.repo.CreateUserLog(taskID.String(), "", userID, "manual", fmt.Sprintf("手动生成待办: %s", task.Name))
@@ -426,10 +399,13 @@ func (s *TaskService) List(ctx context.Context, familyID uuid.UUID) ([]types.Tas
 func (s *TaskService) Update(ctx context.Context, taskID uuid.UUID, req *types.UpdateTaskRequest) (*types.Task, error) {
 	t, err := s.repo.FindTaskByID(taskID.String())
 	if err != nil {
-		return nil, fmt.Errorf("task not found")
+		return nil, apperr.NotFound("task not found")
+	}
+	if err := requireActiveFamily(ctx, t.FamilyID); err != nil {
+		return nil, err
 	}
 	if !t.Enabled {
-		return nil, fmt.Errorf("禁用的任务无法修改，请先启用")
+		return nil, apperr.BadRequest("禁用的任务无法修改，请先启用")
 	}
 	if req.Task != nil {
 		f := req.Task
@@ -458,8 +434,33 @@ func (s *TaskService) Update(ctx context.Context, taskID uuid.UUID, req *types.U
 		if f.DisplaySummary != "" {
 			t.DisplaySummary = sql.NullString{String: f.DisplaySummary, Valid: f.DisplaySummary != ""}
 		}
+		if f.Timezone != "" {
+			if err := timeutil.ValidateTimezone(f.Timezone); err != nil {
+				return nil, apperr.Validation(err.Error())
+			}
+			t.Timezone = f.Timezone
+		}
+		if f.PreviousTodoStrategy != "" {
+			strategy, err := normalizePreviousTodoStrategy(f.PreviousTodoStrategy)
+			if err != nil {
+				return nil, err
+			}
+			t.PreviousTodoStrategy = strategy
+		}
 	}
-	if err := s.repo.Tx(func(tx *repository.TaskRepo) error {
+	if t.PreviousTodoStrategy == "" {
+		t.PreviousTodoStrategy = todopolicy.DefaultStrategy
+	}
+	if err := timeutil.ValidateTimezone(t.Timezone); err != nil {
+		return nil, apperr.Validation(err.Error())
+	}
+	scheduleData, scheduledAt, err := normalizeTaskSchedule(t.ScheduleType, t.ScheduleData, t.Timezone, s.now())
+	if err != nil {
+		return nil, err
+	}
+	t.ScheduleData = scheduleData
+	t.ScheduledAt = scheduledAt
+	if err := s.uow.WithinTx(func(tx repository.TaskStore) error {
 		if err := tx.UpdateTask(t); err != nil {
 			return err
 		}
@@ -487,7 +488,10 @@ func (s *TaskService) Update(ctx context.Context, taskID uuid.UUID, req *types.U
 func (s *TaskService) SetEnabled(ctx context.Context, taskID uuid.UUID, enabled bool) (*types.Task, error) {
 	t, err := s.repo.FindTaskByID(taskID.String())
 	if err != nil {
-		return nil, fmt.Errorf("task not found")
+		return nil, apperr.NotFound("task not found")
+	}
+	if err := requireActiveFamily(ctx, t.FamilyID); err != nil {
+		return nil, err
 	}
 	t.Enabled = enabled
 	if err := s.repo.UpdateTask(t); err != nil {
@@ -499,9 +503,16 @@ func (s *TaskService) SetEnabled(ctx context.Context, taskID uuid.UUID, enabled 
 }
 
 func (s *TaskService) Delete(ctx context.Context, taskID uuid.UUID) error {
-	task, _ := s.repo.FindTaskByID(taskID.String())
+	task, err := s.repo.FindTaskByID(taskID.String())
+	if err != nil {
+		// Deleting a non-existent task is idempotent.
+		return nil
+	}
+	if err := requireActiveFamily(ctx, task.FamilyID); err != nil {
+		return err
+	}
 	if task != nil {
-		if err := s.repo.Tx(func(tx *repository.TaskRepo) error {
+		if err := s.uow.WithinTx(func(tx repository.TaskStore) error {
 			if h := s.taskManager.Get(task.Kind); h != nil {
 				if err := h.DeleteExtra(&_taskStorage{repo: tx, taskManager: s.taskManager}, task); err != nil {
 					return err
@@ -512,128 +523,41 @@ func (s *TaskService) Delete(ctx context.Context, taskID uuid.UUID) error {
 			return err
 		}
 	}
-	scheduler.Unschedule(taskID.String())
+	s.taskScheduler().Unschedule(taskID.String())
 	return nil
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────
 
-// scheduleNextTime returns the next occurrence time for a task's schedule.
-// For daily tasks, this is today at the configured time (or tomorrow if passed).
-// For weekly/monthly, it finds the next matching weekday/day-of-month.
-func scheduleNextTime(scheduleType, scheduleData string) time.Time {
-	now := timeutil.Now()
-	var data struct {
-		Time string `json:"time"`
-		Date string `json:"date"`
-		Days []int  `json:"days"`
+func normalizeTaskSchedule(scheduleType, rawJSON, timezone string, now time.Time) (string, *time.Time, error) {
+	if err := timeutil.ValidateTimezone(timezone); err != nil {
+		return "", nil, apperr.Validation(err.Error())
 	}
-	json.Unmarshal([]byte(scheduleData), &data)
-
-	t := data.Time
-	if t == "" {
-		t = "09:00"
+	normalized, err := schedule.Normalize(scheduleType, rawJSON, timezone, now)
+	if err != nil {
+		return "", nil, apperr.Validation(err.Error())
 	}
-	h, m := 9, 0
-	fmt.Sscanf(t, "%d:%d", &h, &m)
-
-	switch scheduleType {
-	case "daily", "interval":
-		next := time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, time.UTC)
-		if !next.After(now) {
-			next = next.Add(24 * time.Hour)
+	if schedule.IsOneShot(scheduleType) {
+		instant, err := schedule.ParseOnce(normalized, timezone)
+		if err != nil {
+			return "", nil, apperr.Validation(err.Error())
 		}
-		return next
-
-	case "weekly":
-		targetDays := data.Days
-		if len(targetDays) == 0 {
-			targetDays = []int{1}
-		}
-		for offset := 0; offset < 8; offset++ {
-			candidate := time.Date(now.Year(), now.Month(), now.Day(), h, m, 0, 0, time.UTC).Add(time.Duration(offset) * 24 * time.Hour)
-			wd := int(candidate.Weekday())
-			if wd == 0 {
-				wd = 7
-			}
-			for _, d := range targetDays {
-				if d == wd && candidate.After(now) {
-					return candidate
-				}
-			}
-		}
-		return now.Add(24 * time.Hour)
-
-	case "monthly":
-		targetDays := data.Days
-		if len(targetDays) == 0 {
-			targetDays = []int{1}
-		}
-		for monthOff := 0; monthOff < 2; monthOff++ {
-			y, mo := now.Year(), now.Month()+time.Month(monthOff)
-			if mo > 12 {
-				mo -= 12
-				y++
-			}
-			for _, d := range targetDays {
-				candidate := time.Date(y, mo, d, h, m, 0, 0, time.UTC)
-				if candidate.After(now) {
-					return candidate
-				}
-			}
-		}
-		return now.Add(30 * 24 * time.Hour)
-
-	case "once":
-		if data.Date != "" {
-			parsed, err := time.ParseInLocation("2006-01-02 15:04", data.Date+" "+t, time.UTC)
-			if err == nil {
-				return parsed.UTC()
-			}
-		}
-		return now.Add(24 * time.Hour)
-
-	default:
-		return now.Add(24 * time.Hour)
+		return normalized, &instant, nil
 	}
-}
-
-func scheduleWindow(scheduleType, scheduleData string) time.Duration {
-	switch scheduleType {
-	case "daily":
-		return 24 * time.Hour
-	case "weekly":
-		return 7 * 24 * time.Hour
-	case "monthly":
-		return 30 * 24 * time.Hour
-	case "once":
-		return 24 * time.Hour
-	case "interval":
-		var data struct {
-			Days int    `json:"days"`
-			Time string `json:"time"`
-		}
-		if err := json.Unmarshal([]byte(scheduleData), &data); err == nil && data.Days > 0 {
-			return time.Duration(data.Days) * 24 * time.Hour
-		}
-		return 24 * time.Hour
-	default:
-		return 24 * time.Hour
-	}
-}
-
-// calcDueDate computes the todo due date based on anchor time and task duration.
-// If the task has an explicit duration, use it; otherwise fall back to the
-// legacy scheduleWindow logic for backward compatibility.
-func calcDueDate(anchor time.Time, scheduleType, scheduleData, duration string) time.Time {
-	if duration != "" {
-		if d, err := time.ParseDuration(duration); err == nil && d > 0 {
-			return anchor.Add(d)
-		}
-	}
-	return anchor.Add(scheduleWindow(scheduleType, scheduleData))
+	return normalized, nil, nil
 }
 
 func taskModelToType(t *repository.TaskModel) *types.Task {
 	return types.TaskFromModel(t)
+}
+
+func normalizePreviousTodoStrategy(strategy string) (string, error) {
+	strategy = strings.TrimSpace(strategy)
+	if strategy == "" {
+		return todopolicy.DefaultStrategy, nil
+	}
+	if !todopolicy.IsRegistered(strategy) {
+		return "", apperr.Validation(fmt.Sprintf("unknown previous_todo_strategy: %s", strategy))
+	}
+	return strategy, nil
 }

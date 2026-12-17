@@ -9,6 +9,7 @@ import (
 )
 
 type Config struct {
+	Host      string
 	Port      string
 	JWTSecret string
 	Database  DatabaseConfig
@@ -17,7 +18,8 @@ type Config struct {
 }
 
 type DatabaseConfig struct {
-	DSN string
+	DSN  string
+	Path string // absolute path to the SQLite database file (used for backups)
 }
 
 func Load() (*Config, error) {
@@ -28,9 +30,9 @@ func Load() (*Config, error) {
 	}
 	os.MkdirAll(abs, 0755)
 
-	dbDSN := filepath.Join(abs, "now-and-again.db")
+	dbPath := filepath.Join(abs, "now-and-again.db")
 	// SQLite 并发优化：WAL 模式允许读写并发，busy_timeout 等待而非立即报 BUSY
-	dbDSN += "?_journal_mode=WAL&_busy_timeout=5000"
+	dbDSN := dbPath + "?_journal_mode=WAL&_busy_timeout=5000"
 	uploadDir := filepath.Join(abs, "uploads")
 
 	jwtSecret, err := resolveJWTSecret(abs)
@@ -39,10 +41,12 @@ func Load() (*Config, error) {
 	}
 
 	cfg := &Config{
+		Host:      envOrDefault("HOST", ""),
 		Port:      envOrDefault("PORT", "8080"),
 		JWTSecret: jwtSecret,
 		Database: DatabaseConfig{
-			DSN: dbDSN,
+			DSN:  dbDSN,
+			Path: dbPath,
 		},
 		DataDir:   abs,
 		UploadDir: uploadDir,

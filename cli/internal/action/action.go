@@ -165,16 +165,30 @@ func PrintTable(headers []string, rows [][]string, emptyMsg string) {
 
 // ─── Structured output writers ───────────────────────────────────
 
-func writeStructured(r Result) {
-	switch OutputFormat() {
-	case "json":
+type structuredWriter interface {
+	Write(r Result)
+}
+
+type structuredWriterFunc func(r Result)
+
+func (f structuredWriterFunc) Write(r Result) { f(r) }
+
+var structuredWriters = map[string]structuredWriter{
+	"json": structuredWriterFunc(func(r Result) {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(r)
-	case "yaml":
+	}),
+	"yaml": structuredWriterFunc(func(r Result) {
 		enc := yaml.NewEncoder(os.Stdout)
 		enc.SetIndent(2)
 		_ = enc.Encode(r)
+	}),
+}
+
+func writeStructured(r Result) {
+	if writer := structuredWriters[OutputFormat()]; writer != nil {
+		writer.Write(r)
 	}
 }
 

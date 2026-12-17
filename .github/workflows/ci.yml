@@ -112,16 +112,17 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/e2e/package.json') }}
+          key: playwright-${{ runner.os }}-${{ hashFiles('frontend/e2e/package.json', 'frontend/e2e/pnpm-lock.yaml') }}
           restore-keys: playwright-${{ runner.os }}-
 
       - name: E2E setup
         run: |
-          cd frontend/e2e && npm install
-          npx playwright install chromium
+          cd frontend/e2e
+          pnpm install --frozen-lockfile
+          pnpm exec playwright install chromium
 
       - name: Run E2E tests
-        run: cd frontend/e2e && npx playwright test --project=chromium
+        run: cd frontend/e2e && pnpm exec playwright test --project=chromium
         env:
           CI: true
 

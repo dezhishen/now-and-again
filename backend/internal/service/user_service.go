@@ -11,7 +11,9 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 
+	"github.com/dezhishen/now-and-again/backend/internal/apperr"
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
+	"github.com/dezhishen/now-and-again/backend/internal/requestctx"
 	"github.com/dezhishen/now-and-again/backend/pkg/timeutil"
 	"github.com/dezhishen/now-and-again/backend/pkg/types"
 )
@@ -56,7 +58,7 @@ func (s *UserService) generateTokens(_ context.Context, userID string) (*types.T
 func (s *UserService) Register(ctx context.Context, req *types.CreateUserRequest) (*types.User, error) {
 	// Allow registration on first run (system auto-initializes via seedAdmin)
 	if existing, _ := s.repo.FindAccountByUsername(req.Username); existing != nil {
-		return nil, fmt.Errorf("username already taken")
+		return nil, apperr.Conflict("username already taken")
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -104,7 +106,7 @@ func (s *UserService) Register(ctx context.Context, req *types.CreateUserRequest
 		return nil, err
 	}
 	if loaded == nil {
-		return nil, fmt.Errorf("reload user: user not found")
+		return nil, apperr.NotFound("reload user: user not found")
 	}
 	return userModelToUser(loaded), nil
 }
@@ -117,11 +119,11 @@ func (s *UserService) Login(ctx context.Context, req *types.LoginRequest) (*type
 		return nil, err
 	}
 	if acc == nil {
-		return nil, fmt.Errorf("invalid credentials")
+		return nil, apperr.Unauthorized("invalid credentials")
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(acc.PasswordHash), []byte(req.Password)); err != nil {
-		return nil, fmt.Errorf("invalid credentials")
+		return nil, apperr.Unauthorized("invalid credentials")
 	}
 
 	user, err := s.repo.FindUserByID(acc.UserID)
@@ -129,7 +131,7 @@ func (s *UserService) Login(ctx context.Context, req *types.LoginRequest) (*type
 		return nil, err
 	}
 	if user == nil {
-		return nil, fmt.Errorf("user not found")
+		return nil, apperr.NotFound("user not found")
 	}
 
 	pair, err := s.generateTokens(ctx, acc.UserID)
@@ -163,7 +165,7 @@ func (s *UserService) Refresh(ctx context.Context, refreshToken string) (*types.
 		return nil, err
 	}
 	if user == nil {
-		return nil, fmt.Errorf("user not found")
+		return nil, apperr.NotFound("user not found")
 	}
 	pair.User = userModelToUser(user)
 	return pair, nil
@@ -178,17 +180,17 @@ func (s *UserService) Logout(ctx context.Context) error {
 // ─── GetMe ────────────────────────────────────────────────────────
 
 func (s *UserService) GetMe(ctx context.Context) (*types.User, error) {
-	userID := ctx.Value("user_id")
-	if userID == nil {
-		return nil, fmt.Errorf("not authenticated")
+	userID := requestctx.UserID(ctx)
+	if userID == "" {
+		return nil, apperr.Unauthorized("not authenticated")
 	}
 
-	user, err := s.repo.FindUserByID(userID.(string))
+	user, err := s.repo.FindUserByID(userID)
 	if err != nil {
 		return nil, err
 	}
 	if user == nil {
-		return nil, fmt.Errorf("user not found")
+		return nil, apperr.NotFound("user not found")
 	}
 	return userModelToUser(user), nil
 }
@@ -196,17 +198,17 @@ func (s *UserService) GetMe(ctx context.Context) (*types.User, error) {
 // ─── UpdateMe ─────────────────────────────────────────────────────
 
 func (s *UserService) UpdateMe(ctx context.Context, req *types.UpdateUserRequest) (*types.User, error) {
-	userID := ctx.Value("user_id")
-	if userID == nil {
-		return nil, fmt.Errorf("not authenticated")
+	userID := requestctx.UserID(ctx)
+	if userID == "" {
+		return nil, apperr.Unauthorized("not authenticated")
 	}
 
-	user, err := s.repo.FindUserByID(userID.(string))
+	user, err := s.repo.FindUserByID(userID)
 	if err != nil {
 		return nil, err
 	}
 	if user == nil {
-		return nil, fmt.Errorf("user not found")
+		return nil, apperr.NotFound("user not found")
 	}
 
 	if req.DisplayName != nil {
@@ -281,13 +283,13 @@ func (s *UserService) ResetPassword(ctx context.Context, req *types.ResetPasswor
 		return "", err
 	}
 	if acc == nil {
-		return "", fmt.Errorf("account not found for user")
+		return "", apperr.NotFound("account not found for user")
 	}
 
 	// Read default password from system settings
 	setting, err := s.settingsRepo.Get("default_password")
 	if err != nil || setting == nil || setting.Value == "" {
-		return "", fmt.Errorf("default password not configured")
+		return "", apperr.New(apperr.KindInternal, "default password not configured")
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(setting.Value), bcrypt.DefaultCost)
@@ -305,21 +307,21 @@ func (s *UserService) ResetPassword(ctx context.Context, req *types.ResetPasswor
 // ─── ChangePassword ───────────────────────────────────────────────
 
 func (s *UserService) ChangePassword(ctx context.Context, req *types.ChangePasswordRequest) error {
-	userID := ctx.Value("user_id")
-	if userID == nil {
-		return fmt.Errorf("not authenticated")
+	userID := requestctx.UserID(ctx)
+	if userID == "" {
+		return apperr.Unauthorized("not authenticated")
 	}
 
-	acc, err := s.repo.FindAccountByUserID(userID.(string))
+	acc, err := s.repo.FindAccountByUserID(userID)
 	if err != nil {
 		return err
 	}
 	if acc == nil {
-		return fmt.Errorf("account not found")
+		return apperr.NotFound("account not found")
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(acc.PasswordHash), []byte(req.OldPassword)); err != nil {
-		return fmt.Errorf("current password is incorrect")
+		return apperr.BadRequest("current password is incorrect")
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)

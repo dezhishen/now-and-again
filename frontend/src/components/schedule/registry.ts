@@ -1,68 +1,32 @@
-import type { I18nKey } from '@/i18n'
+import type { TranslateFn, ScheduleFormState, ScheduleTypeDef } from './definition'
 
-type TranslateFn = (key: string) => string
-
-/** Format a YYYY-MM-DD date string using the locale format. */
-function fmtDate(d: string, t: TranslateFn): string {
-  if (!d) return ''
-  const parts = d.split('-')
-  if (parts.length < 2) return d
-  const m = parseInt(parts[1], 10)
-  const day = parseInt(parts[2], 10)
-  return t('schedule.dateFormat').replace('{m}', String(m)).replace('{d}', String(day))
-}
-
-export interface ScheduleTypeDef {
-  value: string
-  labelKey: I18nKey
-  /** Builds a one-line summary, from large to small time units. Receives i18n translate function. */
-  summary: (sd: Record<string, any>, t: TranslateFn) => string
-}
+export type { ScheduleFormState, ScheduleTypeDef } from './definition'
 
 const registry = new Map<string, ScheduleTypeDef>()
 
-const SCHEDULE_TYPES: ScheduleTypeDef[] = [
-  {
-    value: 'once', labelKey: 'schedule.once',
-    summary: (sd, t) => `${t('schedule.once')}${t('schedule.separator')}${fmtDate(sd.date, t)} ${sd.time || ''}`,
-  },
-  {
-    value: 'daily', labelKey: 'schedule.daily',
-    summary: (sd, t) => `${t('schedule.daily')}${t('schedule.separator')}${sd.time || ''}`,
-  },
-  {
-    value: 'weekly', labelKey: 'schedule.weekly',
-    summary: (sd, t) => {
-      const wd = t('schedule.weekdays').split(',')
-      const days = (sd.days || []).map((n: number) => wd[n - 1] || n).join('、')
-      return `${t('schedule.weekly')} ${days}${t('schedule.separator')}${sd.time}`
-    },
-  },
-  {
-    value: 'monthly', labelKey: 'schedule.monthly',
-    summary: (sd, t) => {
-      const days = (sd.days || []).join('、')
-      return `${t('schedule.monthly')} ${days}${t('schedule.dayUnit')}${t('schedule.separator')}${sd.time}`
-    },
-  },
-  {
-    value: 'yearly', labelKey: 'schedule.yearly',
-    summary: (sd, t) => {
-      const months = (sd.days || []).join('、')
-      return `${t('schedule.yearly')} ${months}${t('schedule.monthUnit')} ${sd.day || 1}${t('schedule.dayUnit')}${t('schedule.separator')}${sd.time}`
-    },
-  },
-  {
-    value: 'interval', labelKey: 'schedule.interval',
-    summary: (sd, t) => `${t('schedule.interval')}${sd.days || 1}${t('schedule.dayUnitInterval')}${t('schedule.separator')}${sd.time}`,
-  },
-]
+export function registerScheduleType(def: ScheduleTypeDef) {
+  if (registry.has(def.value)) {
+    throw new Error(`duplicate schedule type: ${def.value}`)
+  }
+  registry.set(def.value, def)
+}
 
-SCHEDULE_TYPES.forEach(st => registry.set(st.value, st))
+// 自动加载 components/schedule/types/*.ts。
+// 新增调度类型只需新增一个类型定义模块（含字段组件与 Action 方法），无需修改此文件。
+const typeModules = import.meta.glob('./types/*.ts', { eager: true }) as Record<string, { default: ScheduleTypeDef }>
+Object.values(typeModules).forEach(mod => registerScheduleType(mod.default))
 
 /** All registered schedule types (for select dropdowns). */
 export function getScheduleTypes(): ScheduleTypeDef[] {
-  return SCHEDULE_TYPES
+  return Array.from(registry.values()).sort((a, b) => (a.order ?? 1000) - (b.order ?? 1000))
+}
+
+export function getScheduleTypeDef(st: string): ScheduleTypeDef {
+  const def = registry.get(st)
+  if (def) return def
+  const fallback = registry.get('daily')
+  if (!fallback) throw new Error('daily schedule type must be registered')
+  return fallback
 }
 
 /**
@@ -72,7 +36,30 @@ export function getScheduleTypes(): ScheduleTypeDef[] {
  * @param t   i18n translate function
  */
 export function scheduleLabel(st: string, sd: Record<string, any>, t: TranslateFn): string {
-  const def = registry.get(st)
-  if (!def) return st
-  return def.summary(sd, t)
+  return getScheduleTypeDef(st).summary(sd, t)
+}
+
+export function compactScheduleLabel(st: string, sd: Record<string, any>): string {
+  return getScheduleTypeDef(st).compactSummary(sd)
+}
+
+export function isOneShotSchedule(st: string): boolean {
+  return getScheduleTypeDef(st).isOneShot()
+}
+
+export function buildScheduleDataForType(st: string, state: ScheduleFormState): Record<string, any> {
+  return getScheduleTypeDef(st).buildData(state)
+}
+
+export function applyTemplateForType(st: string, data: Record<string, any>, state: ScheduleFormState): ScheduleFormState {
+  getScheduleTypeDef(st).applyTemplate(data, state)
+  return state
+}
+
+export function emptyScheduleState(): ScheduleFormState {
+  return { date: '', time: '09:00', days: [], yearDay: 1 }
+}
+
+export function scheduleStateFromData(st: string, data: Record<string, any> = {}): ScheduleFormState {
+  return applyTemplateForType(st, data, emptyScheduleState())
 }

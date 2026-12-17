@@ -8,8 +8,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/dezhishen/now-and-again/backend/internal/apperr"
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
 	"github.com/dezhishen/now-and-again/backend/pkg/locationkind"
+
+	// 插件目录自动汇总所有地点类型插件。
+	_ "github.com/dezhishen/now-and-again/backend/pkg/locationkind/builtin"
 	"github.com/dezhishen/now-and-again/backend/pkg/types"
 )
 
@@ -73,8 +77,8 @@ func (s *FloorPlanService) GetByID(ctx context.Context, planID uuid.UUID) (*type
 	if err != nil {
 		return nil, err
 	}
-	if fp == nil {
-		return nil, fmt.Errorf("floor plan not found")
+	if err := requireActiveFamily(ctx, fp.FamilyID); err != nil {
+		return nil, err
 	}
 
 	locs, _ := s.repo.ListLocationsByFloorPlanID(fp.ID)
@@ -93,8 +97,8 @@ func (s *FloorPlanService) Delete(ctx context.Context, planID uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	if fp == nil {
-		return fmt.Errorf("floor plan not found")
+	if err := requireActiveFamily(ctx, fp.FamilyID); err != nil {
+		return err
 	}
 
 	wasCover := fp.IsCover
@@ -130,8 +134,8 @@ func (s *FloorPlanService) SetCover(ctx context.Context, planID uuid.UUID) error
 	if err != nil {
 		return err
 	}
-	if fp == nil {
-		return fmt.Errorf("floor plan not found")
+	if err := requireActiveFamily(ctx, fp.FamilyID); err != nil {
+		return err
 	}
 	s.repo.ClearCoverForFamily(fp.FamilyID)
 	if err := s.repo.SetCover(planID.String()); err != nil {
@@ -148,10 +152,7 @@ func (s *FloorPlanService) CreateLocation(ctx context.Context, familyID uuid.UUI
 	if color == "" {
 		color = "#3b82f6"
 	}
-	kind := req.Kind
-	if kind == "" {
-		kind = "indoor"
-	}
+	kind := locationkind.NormalizeKind(req.Kind)
 	loc := &repository.LocationModel{
 		FamilyID: familyID.String(),
 		Kind:     kind,
@@ -159,6 +160,9 @@ func (s *FloorPlanService) CreateLocation(ctx context.Context, familyID uuid.UUI
 		Color:    color,
 	}
 	if req.FloorPlanID != "" {
+		if err := s.ensureFloorPlanInFamily(familyID.String(), req.FloorPlanID); err != nil {
+			return nil, err
+		}
 		loc.FloorPlanID = &req.FloorPlanID
 	}
 	if err := s.repo.CreateLocation(loc); err != nil {
@@ -167,7 +171,7 @@ func (s *FloorPlanService) CreateLocation(ctx context.Context, familyID uuid.UUI
 	// Validate kind-specific extra via plugin
 	if h := locationkind.Get(kind); h != nil {
 		if err := h.Validate(loc, nil); err != nil {
-			return nil, fmt.Errorf("validate location: %w", err)
+			return nil, apperr.Wrap(apperr.KindValidation, "validate location", err)
 		}
 	}
 	result := locationModelToType(loc)
@@ -187,6 +191,13 @@ func (s *FloorPlanService) ListFamilyLocations(ctx context.Context, familyID uui
 }
 
 func (s *FloorPlanService) ListFloorPlanLocations(ctx context.Context, floorPlanID uuid.UUID) ([]types.Location, error) {
+	fp, err := s.repo.FindFloorPlanByID(floorPlanID.String())
+	if err != nil {
+		return nil, err
+	}
+	if err := requireActiveFamily(ctx, fp.FamilyID); err != nil {
+		return nil, err
+	}
 	locs, err := s.repo.ListLocationsByFloorPlanID(floorPlanID.String())
 	if err != nil {
 		return nil, err
@@ -203,8 +214,8 @@ func (s *FloorPlanService) UpdateLocation(ctx context.Context, locationID uuid.U
 	if err != nil {
 		return nil, err
 	}
-	if l == nil {
-		return nil, fmt.Errorf("location not found")
+	if err := requireActiveFamily(ctx, l.FamilyID); err != nil {
+		return nil, err
 	}
 	if req.Name != "" {
 		l.Name = req.Name
@@ -219,6 +230,9 @@ func (s *FloorPlanService) UpdateLocation(ctx context.Context, locationID uuid.U
 		if *req.FloorPlanID == "" {
 			l.FloorPlanID = nil
 		} else {
+			if err := s.ensureFloorPlanInFamily(l.FamilyID, *req.FloorPlanID); err != nil {
+				return nil, err
+			}
 			l.FloorPlanID = req.FloorPlanID
 		}
 	}
@@ -227,7 +241,7 @@ func (s *FloorPlanService) UpdateLocation(ctx context.Context, locationID uuid.U
 	}
 	if h := locationkind.Get(l.Kind); h != nil {
 		if err := h.Validate(l, nil); err != nil {
-			return nil, fmt.Errorf("validate location: %w", err)
+			return nil, apperr.Wrap(apperr.KindValidation, "validate location", err)
 		}
 	}
 	result := locationModelToType(l)
@@ -235,17 +249,33 @@ func (s *FloorPlanService) UpdateLocation(ctx context.Context, locationID uuid.U
 }
 
 func (s *FloorPlanService) DeleteLocation(ctx context.Context, locationID uuid.UUID) error {
+	l, err := s.repo.FindLocationByID(locationID.String())
+	if err != nil {
+		return apperr.NotFound("location not found")
+	}
+	if err := requireActiveFamily(ctx, l.FamilyID); err != nil {
+		return err
+	}
 	count, err := s.repo.CountTasksByLocationID(locationID.String())
 	if err != nil {
 		return fmt.Errorf("check task references: %w", err)
 	}
 	if count > 0 {
-		return fmt.Errorf("该地点被 %d 个任务引用，无法删除", count)
+		return apperr.Conflict(fmt.Sprintf("该地点被 %d 个任务引用，无法删除", count))
 	}
 	return s.repo.DeleteLocation(locationID.String())
 }
 
 // ─── Helpers ─────────────────────────────────────────────────────
+
+// ensureFloorPlanInFamily verifies that a referenced floor plan belongs to the family.
+func (s *FloorPlanService) ensureFloorPlanInFamily(familyID, floorPlanID string) error {
+	fp, err := s.repo.FindFloorPlanByID(floorPlanID)
+	if err != nil || fp.FamilyID != familyID {
+		return apperr.NotFound("floor plan not found")
+	}
+	return nil
+}
 
 func locationModelToType(l *repository.LocationModel) types.Location {
 	return types.Location{

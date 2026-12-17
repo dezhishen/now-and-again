@@ -145,12 +145,13 @@ docker logs now-and-again | grep "Password:"
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
+| `NA_HOST` | 空 | HTTP 监听地址；空=所有网卡，`127.0.0.1`=仅本机 |
 | `NA_PORT` | `8080` | HTTP 端口 |
 | `NA_ADMIN_DEFAULT_PASSWORD` | (随机) | 初始管理员密码 |
 | `NA_DATA_DIR` | `/data` | 数据根目录（容器内） |
 | `NA_JWT_SECRET` | (自动生成) | JWT 签名密钥 |
 
-> 后端强制使用 UTC。客户端在 API 边界自动做 UTC ↔ 本地时区转换，对用户透明。
+> 调度时间（`schedule_data` 的 `time`/`date` 等）始终是任务自身 IANA 时区（`task.timezone`）下的**墙上时间**，客户端不做 UTC 互转；时间点字段（`created_at`、`due_start`、`completed_at` 等）以 UTC 存储和传输。家庭可设置默认时区，仅用于新建任务默认值与日历默认视图，修改不影响已有任务。
 
 ---
 

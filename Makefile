@@ -1,4 +1,4 @@
-.PHONY: help dev dev-backend dev-frontend dev-cli \
+.PHONY: help dev dev-backend dev-frontend dev-firewall dev-cli \
         build build-backend build-cli build-frontend \
         test test-backend test-cli \
         lint lint-backend lint-frontend \
@@ -32,32 +32,74 @@ help: ## 显示所有可用目标
 
 # ─── Development ──────────────────────────────────────────────────
 
-dev: ## 并行启动 backend + frontend（Ctrl+C 同时停止，自动清理子进程）
+# 开发监听模式：默认 local（仅本机），NET=lan 时监听局域网。
+# 注意：GNU make 参数使用变量赋值形式，例如 make dev NET=lan。
+NET ?= local
+PERMANENT ?= 0
+
+ifeq ($(NET),lan)
+        DEV_BIND_HOST := 0.0.0.0
+        DEV_LAN_IP := $(shell ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($$i=="src") {print $$(i+1); exit}}')
+        DEV_LAN_IP := $(if $(DEV_LAN_IP),$(DEV_LAN_IP),$(shell ip -4 -o addr show scope global 2>/dev/null | awk '{split($$4,a,"/"); print a[1]; exit}'))
+        DEV_DISPLAY_HOST := $(if $(DEV_LAN_IP),$(DEV_LAN_IP),localhost)
+else ifeq ($(NET),local)
+        DEV_BIND_HOST := 127.0.0.1
+        DEV_DISPLAY_HOST := localhost
+else
+        $(error NET 必须是 local 或 lan，当前为 '$(NET)')
+endif
+
+ifeq ($(NET),lan)
+        DEV_NET_HINT = echo "ℹ️  局域网模式：如端口不可达，请先执行 make dev-firewall"
+else
+        DEV_NET_HINT = true
+endif
+
+dev: ## 并行启动 backend + frontend（默认 NET=local；NET=lan 监听局域网）
 	@echo "→ 清理残留进程..."
 	@-fuser -k 8080/tcp 2>/dev/null || true
 	@-fuser -k 5173/tcp 2>/dev/null || true
 	@sleep 0.5
 	@mkdir -p .dev
-	@LAN_IP=$$(hostname -I 2>/dev/null | awk '{print $$1}'); \
-	echo "→ Backend  http://$${LAN_IP:-localhost}:8080"; \
-	echo "→ Frontend http://$${LAN_IP:-localhost}:5173"; \
-	trap 'echo "→ 停止子进程..."; kill -TERM -$$BPID -$$FPID 2>/dev/null; wait 2>/dev/null; rm -f .dev/backend.pid .dev/frontend.pid; echo "→ 已停止"' INT TERM EXIT; \
+	@$(DEV_NET_HINT)
+	@echo "→ Backend  http://$(DEV_DISPLAY_HOST):8080"
+	@echo "→ Frontend http://$(DEV_DISPLAY_HOST):5173"
+	@trap 'echo "→ 停止子进程..."; kill -TERM -$$BPID -$$FPID 2>/dev/null; wait 2>/dev/null; rm -f .dev/backend.pid .dev/frontend.pid; echo "→ 已停止"' INT TERM EXIT; \
 		set -m; \
-		(cd backend && NA_ADMIN_DEFAULT_PASSWORD=12345678 NA_DATA_DIR=../data go run ./cmd/server) & BPID=$$!; \
+		(cd backend && NA_ADMIN_DEFAULT_PASSWORD=12345678 NA_DATA_DIR=../data NA_HOST=$(DEV_BIND_HOST) go run ./cmd/server) & BPID=$$!; \
 		echo $$BPID > .dev/backend.pid; \
-		(cd frontend && pnpm run dev) & FPID=$$!; \
+		(cd frontend && NA_DEV_HOST=$(DEV_BIND_HOST) pnpm run dev) & FPID=$$!; \
 		echo $$FPID > .dev/frontend.pid; \
 		echo "  Backend  PID: $$BPID"; \
 		echo "  Frontend PID: $$FPID"; \
 		wait
 
-dev-backend: ## 启动后端开发服务器 (:8080)
-	@echo "→ Backend  http://localhost:8080"
-	@cd backend && NA_ADMIN_DEFAULT_PASSWORD=12345678 NA_DATA_DIR=../data go run ./cmd/server
+dev-backend: ## 启动后端开发服务器（默认 NET=local；NET=lan 监听局域网）
+	@$(DEV_NET_HINT)
+	@echo "→ Backend  http://$(DEV_DISPLAY_HOST):8080"
+	@cd backend && NA_ADMIN_DEFAULT_PASSWORD=12345678 NA_DATA_DIR=../data NA_HOST=$(DEV_BIND_HOST) go run ./cmd/server
 
-dev-frontend: ## 启动前端开发服务器 (:5173)
-	@echo "→ Frontend http://localhost:5173"
-	@cd frontend && pnpm run dev
+dev-frontend: ## 启动前端开发服务器（默认 NET=local；NET=lan 监听局域网）
+	@$(DEV_NET_HINT)
+	@echo "→ Frontend http://$(DEV_DISPLAY_HOST):5173"
+	@cd frontend && NA_DEV_HOST=$(DEV_BIND_HOST) pnpm run dev
+
+dev-firewall: ## 独立配置开发端口防火墙（PERMANENT=1 永久生效）
+	@if command -v firewall-cmd >/dev/null 2>&1 && firewall-cmd --state >/dev/null 2>&1; then \
+		if [ "$(PERMANENT)" = "1" ]; then \
+			echo "→ 永久放行开发端口 5173/tcp 8080/tcp..."; \
+			sudo firewall-cmd --permanent --add-port=5173/tcp --add-port=8080/tcp && sudo firewall-cmd --reload; \
+		else \
+			echo "→ 临时放行开发端口 5173/tcp 8080/tcp..."; \
+			sudo firewall-cmd --add-port=5173/tcp --add-port=8080/tcp; \
+			echo "  提示: 需要永久生效请执行 make dev-firewall PERMANENT=1"; \
+		fi; \
+	elif command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q "Status: active"; then \
+		echo "→ 使用 ufw 放行开发端口 5173/tcp 8080/tcp..."; \
+		sudo ufw allow 5173/tcp && sudo ufw allow 8080/tcp; \
+	else \
+		echo "未检测到运行中的 firewalld/ufw，无需配置"; \
+	fi
 
 dev-cli: ## 编译并运行 CLI（参数通过 ARGS 传递，如 make dev-cli ARGS="task list --family-id xxx"）
 	@cd cli && go run . $(ARGS)
@@ -118,22 +160,22 @@ test-cli-integration: ## 运行 CLI 集成测试（需先启动后端）
 
 test-e2e: ## 运行 E2E 浏览器自动化测试（需先 make dev 或单独启动服务）
 	@echo "→ Installing E2E dependencies..."
-	@cd frontend/e2e && npm install --silent 2>/dev/null || true
+	@cd frontend/e2e && pnpm install --frozen-lockfile
 	@echo "→ Running Playwright tests (chromium)..."
-	@cd frontend/e2e && npx playwright test --project=chromium
+	@cd frontend/e2e && pnpm exec playwright test --project=chromium
 
 test-e2e-headed: ## 运行 E2E 测试（有头浏览器，便于调试）
-	@cd frontend/e2e && npm install --silent 2>/dev/null || true
-	@cd frontend/e2e && npx playwright test --headed --project=chromium
+	@cd frontend/e2e && pnpm install --frozen-lockfile
+	@cd frontend/e2e && pnpm exec playwright test --headed --project=chromium
 
 test-e2e-install: ## 安装 Playwright 浏览器
-	@cd frontend/e2e && npm install
-	@cd frontend/e2e && npx playwright install chromium
+	@cd frontend/e2e && pnpm install --frozen-lockfile
+	@cd frontend/e2e && pnpm exec playwright install chromium
 
 screenshots: ## 生成教程截图（需先 make dev）
 	@echo "→ 生成教程截图..."
-	@cd frontend/e2e && npm install --silent 2>/dev/null || true
-	@cd frontend/e2e && npm run screenshots
+	@cd frontend/e2e && pnpm install --frozen-lockfile
+	@cd frontend/e2e && pnpm run screenshots
 	@echo "→ 截图已输出到 doc/tutorial/images/"
 
 docker-e2e-image: ## 构建通用 E2E 工具镜像（无项目代码）
@@ -193,7 +235,7 @@ if ! curl -fsS http://127.0.0.1:8080/api/system/status >/dev/null 2>&1; then \
 	exit 1; \
 fi; \
 echo "━━━ 5/5 运行 E2E 测试 ━━━"; \
-cd $(E2E_WORKSPACE)/frontend/e2e && npm install && e2e-display npx playwright test --project=chromium --headed --reporter=list; \
+cd $(E2E_WORKSPACE)/frontend/e2e && pnpm install --frozen-lockfile && e2e-display pnpm exec playwright test --project=chromium --headed --reporter=list; \
 echo ""; \
 echo "━━━ 测试完成 ━━━"; \
 echo "  结果目录:  frontend/e2e/test-results/"; \

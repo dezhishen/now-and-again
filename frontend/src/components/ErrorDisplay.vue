@@ -41,41 +41,51 @@ const severity = computed<Severity>(() => {
 
 // ── Severity → Tailwind classes ───────────────────────────────────
 
-const toastClasses = computed(() => {
-  switch (severity.value) {
-    case 'info':    return 'bg-blue-500 text-white'
-    case 'warning': return 'bg-amber-500 text-white'
-    case 'error':   return 'bg-red-500 text-white'
-    case 'success': return 'bg-green-500 text-white'
-  }
-})
+interface SeverityStyleAction {
+  Toast(): string
+  Inline(): string
+  Muted(): string
+  Strong(): string
+  IsError(): boolean
+}
 
-const inlineClasses = computed(() => {
-  switch (severity.value) {
-    case 'info':    return 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800'
-    case 'warning': return 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800'
-    case 'error':   return 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800'
-    case 'success': return 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800'
-  }
-})
+const SEVERITY_ACTIONS: Record<Severity, SeverityStyleAction> = {
+  info: {
+    Toast: () => 'bg-blue-500 text-white',
+    Inline: () => 'bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800',
+    Muted: () => 'text-blue-400 dark:text-blue-500',
+    Strong: () => 'text-blue-600 dark:text-blue-400',
+    IsError: () => false,
+  },
+  warning: {
+    Toast: () => 'bg-amber-500 text-white',
+    Inline: () => 'bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800',
+    Muted: () => 'text-amber-400 dark:text-amber-500',
+    Strong: () => 'text-amber-600 dark:text-amber-400',
+    IsError: () => false,
+  },
+  error: {
+    Toast: () => 'bg-red-500 text-white',
+    Inline: () => 'bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800',
+    Muted: () => 'text-red-400 dark:text-red-500',
+    Strong: () => 'text-red-600 dark:text-red-400',
+    IsError: () => true,
+  },
+  success: {
+    Toast: () => 'bg-green-500 text-white',
+    Inline: () => 'bg-green-50 dark:bg-green-900/20 border-green-200 dark:border-green-800',
+    Muted: () => 'text-green-400 dark:text-green-500',
+    Strong: () => 'text-green-600 dark:text-green-400',
+    IsError: () => false,
+  },
+}
 
-const textMutedClasses = computed(() => {
-  switch (severity.value) {
-    case 'info':    return 'text-blue-400 dark:text-blue-500'
-    case 'warning': return 'text-amber-400 dark:text-amber-500'
-    case 'error':   return 'text-red-400 dark:text-red-500'
-    case 'success': return 'text-green-400 dark:text-green-500'
-  }
-})
-
-const textStrongClasses = computed(() => {
-  switch (severity.value) {
-    case 'info':    return 'text-blue-600 dark:text-blue-400'
-    case 'warning': return 'text-amber-600 dark:text-amber-400'
-    case 'error':   return 'text-red-600 dark:text-red-400'
-    case 'success': return 'text-green-600 dark:text-green-400'
-  }
-})
+const severityAction = computed<SeverityStyleAction>(() => SEVERITY_ACTIONS[severity.value] || SEVERITY_ACTIONS.warning)
+const toastClasses = computed(() => severityAction.value.Toast())
+const inlineClasses = computed(() => severityAction.value.Inline())
+const textMutedClasses = computed(() => severityAction.value.Muted())
+const textStrongClasses = computed(() => severityAction.value.Strong())
+const isErrorSeverity = computed(() => severityAction.value.IsError())
 
 /** i18n summary from ERROR_HANDLERS registry. */
 const i18nSummary = computed(() => {
@@ -148,12 +158,12 @@ watch(() => props.error, (err) => {
     <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-md mx-4 p-6">
       <div class="flex items-start justify-between mb-3">
         <h4 class="text-base font-semibold" :class="textStrongClasses">
-          {{ severity === 'error' ? '服务器错误' : '操作提示' }}
+          {{ isErrorSeverity ? '服务器错误' : '操作提示' }}
         </h4>
         <button class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300" @click="dismiss">✕</button>
       </div>
       <p class="text-sm text-gray-700 dark:text-gray-300 mb-2">{{ i18nSummary }}</p>
-      <p v-if="severity === 'error'" class="text-xs text-red-400 dark:text-red-500 mb-3">
+      <p v-if="isErrorSeverity" class="text-xs text-red-400 dark:text-red-500 mb-3">
         请稍后重试，如持续出现请联系管理员
       </p>
 
@@ -197,7 +207,7 @@ watch(() => props.error, (err) => {
             {{ expanded ? '收起' : '展开' }}
           </button>
         </p>
-        <p v-if="severity === 'error'" class="text-xs text-red-400 dark:text-red-500 mt-1">
+        <p v-if="isErrorSeverity" class="text-xs text-red-400 dark:text-red-500 mt-1">
           请稍后重试，如持续出现请联系管理员
         </p>
       </div>

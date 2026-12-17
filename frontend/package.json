@@ -10,10 +10,10 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "cd e2e && npx playwright test --project=chromium",
-    "test:e2e-headed": "cd e2e && npx playwright test --headed --project=chromium",
-    "screenshots": "cd e2e && npm run screenshots",
-    "check-i18n": "npx tsx scripts/check-i18n.ts"
+    "test:e2e": "cd e2e && pnpm exec playwright test --project=chromium",
+    "test:e2e-headed": "cd e2e && pnpm exec playwright test --headed --project=chromium",
+    "screenshots": "cd e2e && pnpm run screenshots",
+    "check-i18n": "pnpm dlx tsx scripts/check-i18n.ts"
   },
   "dependencies": {
     "js-yaml": "^5.2.0",
@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^5.1.0",
     "@vue/test-utils": "^2.4.11",
     "autoprefixer": "^10.5.2",

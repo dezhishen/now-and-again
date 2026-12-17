@@ -11,8 +11,11 @@ import { useErrorHandler } from '@/composables/useErrorHandler'
 import { copyWithToast } from '@/composables/useClipboard'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import type { FamilyGroup, ApiKey } from '@/types'
+import IcsAuthFields from './icsAuthFields/IcsAuthFields.vue'
+import { getIcsAuthDef, getIcsAuthTypes, getDefaultIcsAuthType } from './icsAuthRegistry'
 
 const { t } = useI18n()
+const ICS_AUTH_TYPES = getIcsAuthTypes()
   const auth = useAuthStore()
 
 interface IcsFeed {
@@ -44,7 +47,7 @@ const feedName = ref('')
 const feedDesc = ref('')
 const feedDays = ref(7)
 const feedGroupID = ref('')
-const feedAuthType = ref<'api_key' | 'basic'>('api_key')
+const feedAuthType = ref<string>(getDefaultIcsAuthType())
 const feedApiKeyID = ref('')
 const feedAppPass = ref('')
 
@@ -104,14 +107,14 @@ function openEdit(feed: IcsFeed) {
   feedDesc.value = feed.description || ''
   feedDays.value = feed.filter_days
   feedGroupID.value = feed.filter_group_id || ''
-  feedAuthType.value = feed.auth_type as 'api_key' | 'basic'
+  feedAuthType.value = feed.auth_type
   feedApiKeyID.value = ''
   feedAppPass.value = ''
   showForm.value = true
 }
 function resetForm() {
   feedName.value = ''; feedDesc.value = ''; feedDays.value = 7
-  feedGroupID.value = ''; feedAuthType.value = 'api_key'
+  feedGroupID.value = ''; feedAuthType.value = getDefaultIcsAuthType()
   feedApiKeyID.value = ''; feedAppPass.value = ''
 }
 
@@ -123,11 +126,10 @@ async function saveFeed() {
     filter_group_id: feedGroupID.value,
     auth_type: feedAuthType.value,
   }
-  if (feedAuthType.value === 'api_key') {
-    body.api_key_id = feedApiKeyID.value
-  } else {
-    body.app_password = feedAppPass.value
-  }
+  getIcsAuthDef(feedAuthType.value).applyPayload(body, {
+    apiKeyId: feedApiKeyID.value,
+    appPassword: feedAppPass.value,
+  })
 
   try {
     if (editingFeed.value) {
@@ -152,27 +154,15 @@ function copyLink(url: string) {
 }
 
 function getAuthLabel(feed: IcsFeed): string {
-  if (feed.auth_type === 'basic') return `Basic Auth (${feed.app_username})`
-  if (feed.api_key_prefix) return `API Key: ${feed.api_key_prefix}`
-  return 'API Key'
+  return getIcsAuthDef(feed.auth_type).label(feed)
 }
 
 function getIcsUrl(feed: IcsFeed): string {
-  const base = baseUrl + feed.ics_url
-  if (feed.auth_type === 'api_key') {
-    return base + '?key=你的API_KEY'
-  }
-  return base
+  return getIcsAuthDef(feed.auth_type).icsUrl(baseUrl + feed.ics_url, feed)
 }
 
 function getUsageHint(feed: IcsFeed): string {
-  if (feed.auth_type === 'api_key') {
-    return '将 ?key= 替换为你的 API Key 完整值'
-  }
-  if (feed.auth_type === 'basic') {
-    return `用户名: ${feed.app_username}，密码: 你设置的密码`
-  }
-  return ''
+  return getIcsAuthDef(feed.auth_type).usageHint(feed)
 }
 </script>
 
@@ -229,41 +219,20 @@ function getUsageHint(feed: IcsFeed): string {
       <div>
         <label class="text-xs text-gray-400 block mb-2">{{ t('ics.authType') }}</label>
         <div class="flex gap-3">
-          <label class="flex items-center gap-1 text-sm cursor-pointer">
-            <input type="radio" v-model="feedAuthType" value="api_key" class="accent-primary" />
-            <span class="dark:text-gray-300">API Key</span>
-          </label>
-          <label class="flex items-center gap-1 text-sm cursor-pointer">
-            <input type="radio" v-model="feedAuthType" value="basic" class="accent-primary" />
-            <span class="dark:text-gray-300">{{ t('ics.basicAuth') }}</span>
+          <label v-for="a in ICS_AUTH_TYPES" :key="a.type" class="flex items-center gap-1 text-sm cursor-pointer">
+            <input type="radio" v-model="feedAuthType" :value="a.type" class="accent-primary" />
+            <span class="dark:text-gray-300">{{ a.optionLabel(t) }}</span>
           </label>
         </div>
       </div>
 
-      <!-- API Key selection -->
-      <div v-if="feedAuthType === 'api_key'">
-        <label class="text-xs text-gray-400 block mb-1">{{ t('ics.selectKey') }}</label>
-        <select v-model="feedApiKeyID" class="input">
-          <option value="">{{ t('ics.select') }}</option>
-          <option v-for="k in apiKeys" :key="k.id" :value="k.id">{{ k.name }} ({{ k.key_prefix }})</option>
-        </select>
-        <p class="text-xs text-gray-400 mt-1">
-          {{ t('ics.noKeyHint') }}<router-link to="/api-keys" class="text-primary underline">{{ t('ics.createKey') }}</router-link>
-        </p>
-        <p class="text-xs text-gray-500 mt-2">
-          💡 {{ t('ics.keyUrlHint') }}<br/>
-          <code class="text-primary">{{ baseUrl }}/api/ics/xxx.ics?key=你的API_KEY</code>
-        </p>
-      </div>
-
-      <!-- Basic Auth -->
-      <div v-if="feedAuthType === 'basic'" class="space-y-2">
-        <p class="text-xs text-gray-500">{{ t('ics.basicHint') }}</p>
-        <div>
-          <label class="text-xs text-gray-400 block mb-1">{{ t('ics.password') }}</label>
-          <input v-model="feedAppPass" type="password" class="input" :placeholder="t('ics.passwordPlaceholder')" />
-        </div>
-      </div>
+      <IcsAuthFields
+        v-model:api-key-id="feedApiKeyID"
+        v-model:app-password="feedAppPass"
+        :auth-type="feedAuthType"
+        :api-keys="apiKeys"
+        :base-url="baseUrl"
+      />
 
       <div class="flex gap-2">
         <button class="btn-primary" @click="saveFeed">{{ editingFeed ? t('ics.save') : t('ics.create') }}</button>

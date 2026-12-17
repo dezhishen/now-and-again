@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import {computed, inject, onMounted, ref, type Ref, watch} from 'vue'
 import { useI18n } from '@/i18n'
-import type { I18nKey } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
+import { getFamilyRoleDef, getAssignableFamilyRoles, getDefaultFamilyRole } from '@/composables/useFamilyRoles'
 import { api } from '@/api/client'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import { useLoading } from '@/composables/useLoading'
@@ -27,9 +27,10 @@ const loading = ref<Record<string, boolean>>({})
 
 const myRole = computed(() => {
   const me = members.value.find(m => m.user_id === auth.user?.id)
-  return (me?.role || 'member') as FamilyRole
+  return (me?.role || getDefaultFamilyRole()) as FamilyRole
 })
-const canManage = computed(() => myRole.value === 'owner' || myRole.value === 'admin')
+const canManage = computed(() => getFamilyRoleDef(myRole.value).CanManage())
+const assignableRoles = getAssignableFamilyRoles()
 
 onMounted(async () => {
   pageLoading.value = true
@@ -83,11 +84,6 @@ async function reviewRequest(userId: string, action: 'active' | 'rejected') {
   finally { loading.value[userId] = false }
 }
 
-const ROLE_LABELS: Record<string, I18nKey> = {
-  owner: 'members.role_owner',
-  admin: 'members.role_admin',
-  member: 'members.role_member',
-}
 </script>
 
 <template>
@@ -131,26 +127,21 @@ const ROLE_LABELS: Record<string, I18nKey> = {
         </div>
         <div class="flex items-center gap-2 flex-shrink-0">
           <!-- Role badge / selector -->
-          <template v-if="canManage && m.role !== 'owner'">
+          <template v-if="canManage && !getFamilyRoleDef(m.role).IsOwner()">
             <select
               :value="m.role"
               :disabled="loading[m.user_id]"
               class="text-xs border border-gray-200 dark:border-gray-600 rounded px-2 py-1 bg-white dark:bg-gray-700 dark:text-gray-200"
               @change="changeRole(m.user_id, ($event.target as HTMLSelectElement).value as FamilyRole)"
             >
-              <option value="admin">{{ t('members.role_admin') }}</option>
-              <option value="member">{{ t('members.role_member') }}</option>
+              <option v-for="r in assignableRoles" :key="r.Role()" :value="r.Role()">{{ t(r.LabelKey()) }}</option>
             </select>
           </template>
-          <span v-else class="text-xs px-2 py-1 rounded-full" :class="{
-            'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300': m.role === 'owner',
-            'bg-blue-100 text-blue-700 dark:bg-blue-900 dark:text-blue-300': m.role === 'admin',
-            'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400': m.role === 'member',
-          }">{{ t(ROLE_LABELS[m.role]) }}</span>
+          <span v-else class="text-xs px-2 py-1 rounded-full" :class="getFamilyRoleDef(m.role).BadgeClass()">{{ t(getFamilyRoleDef(m.role).LabelKey()) }}</span>
 
           <!-- Remove button (not for owner) -->
           <button
-            v-if="canManage && m.role !== 'owner' && m.user_id !== auth.user?.id"
+            v-if="canManage && !getFamilyRoleDef(m.role).IsOwner() && m.user_id !== auth.user?.id"
             :disabled="loading[m.user_id]"
             class="text-xs px-2 py-1 rounded text-danger hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
             @click="removeMember(m.user_id)"

@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useI18n } from '@/i18n'
+import { getTaskKinds } from '@/composables/useTaskKinds'
 
 const { t } = useI18n()
 
@@ -17,10 +19,7 @@ const enabled = defineModel<boolean>('enabled')
 
 const codeManuallyEdited = defineModel<boolean>('codeManuallyEdited')
 
-const kindOptions = [
-  { value: 'simple', label: '简单任务' },
-  { value: 'inspection', label: '巡检任务' },
-]
+const kindOptions = computed(() => getTaskKinds())
 
 function slugify(text: string): string {
   const hasLatin = /[a-zA-Z]/.test(text)
@@ -86,7 +85,7 @@ function onCodeInput() {
         <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('taskTemplate.kind') }}</label>
         <select v-model="kind"
           class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm text-gray-900 dark:text-gray-100">
-          <option v-for="k in kindOptions" :key="k.value" :value="k.value">{{ k.label }}</option>
+          <option v-for="k in kindOptions" :key="k.kind" :value="k.kind">{{ t(k.labelKey) }}</option>
         </select>
       </div>
       <div>

@@ -2,6 +2,7 @@
   "name": "now-and-again-e2e",
   "private": true,
   "type": "module",
+  "packageManager": "pnpm@10.15.0",
   "scripts": {
     "test": "playwright test",
     "test:headed": "playwright test --headed",
@@ -10,7 +11,7 @@
     "screenshots": "playwright test --config=playwright.screenshots.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "^1.52.0",
+    "@playwright/test": "1.61.1",
     "typescript": "^5.5.0"
   }
 }

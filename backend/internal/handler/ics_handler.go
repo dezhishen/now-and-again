@@ -61,7 +61,7 @@ func (h *IcsHandlers) List(c *gin.Context) {
 
 func (h *IcsHandlers) Get(c *gin.Context) {
 	feedID := c.Param("feed_id")
-	feed, err := h.Svc.Get(feedID)
+	feed, err := h.Svc.Get(familyID(c), feedID)
 	if err != nil {
 		badRequest(c, "feed not found")
 		return
@@ -86,7 +86,7 @@ func (h *IcsHandlers) Update(c *gin.Context) {
 		ApiKeyID:      req.ApiKeyID,
 		AppPassword:   req.AppPassword,
 	}
-	feed, err := h.Svc.Update(feedID, input)
+	feed, err := h.Svc.Update(familyID(c), feedID, input)
 	if err != nil {
 		serverError(c, err)
 		return
@@ -96,7 +96,7 @@ func (h *IcsHandlers) Update(c *gin.Context) {
 
 func (h *IcsHandlers) Delete(c *gin.Context) {
 	feedID := c.Param("feed_id")
-	if err := h.Svc.Delete(feedID); err != nil {
+	if err := h.Svc.Delete(familyID(c), feedID); err != nil {
 		serverError(c, err)
 		return
 	}
@@ -118,18 +118,21 @@ func (h *IcsHandlers) ServeICS(c *gin.Context) {
 	// This is needed so we can send a proper WWW-Authenticate challenge
 	// for Basic Auth feeds — required by Thunderbird and other calendar clients.
 	feed, feedErr := h.Svc.FindFeedByToken(token)
-	if feedErr == nil && feed.AuthType == "basic" && username == "" {
-		c.Header("WWW-Authenticate", `Basic realm="Now And Again Calendar", charset="UTF-8"`)
-		c.AbortWithStatus(http.StatusUnauthorized)
-		return
+	if feedErr == nil {
+		if challenge := h.Svc.PreAuthChallenge(feed, username); challenge != "" {
+			c.Header("WWW-Authenticate", challenge)
+			c.AbortWithStatus(http.StatusUnauthorized)
+			return
+		}
 	}
 
 	ics, err := h.Svc.GenerateICS(token, apiKey, username, password)
 	if err != nil {
-		// For basic auth feeds, include WWW-Authenticate so clients can re-prompt
-		// for credentials (e.g. when the password was wrong).
-		if feedErr == nil && feed.AuthType == "basic" {
-			c.Header("WWW-Authenticate", `Basic realm="Now And Again Calendar", charset="UTF-8"`)
+		// Include WWW-Authenticate so clients can re-prompt for credentials.
+		if feedErr == nil {
+			if challenge := h.Svc.AuthChallenge(feed); challenge != "" {
+				c.Header("WWW-Authenticate", challenge)
+			}
 		}
 		unauthorized(c, err.Error())
 		return

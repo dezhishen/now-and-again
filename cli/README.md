@@ -101,8 +101,10 @@ na -c /path/to/custom-config.yaml init -u admin -p 12345678
 
 ## 时区说明
 
-所有时间在 CLI 中输入时使用**本地时间**，SDK 自动转换为 UTC 再发送给服务端。
-显示时（如 `todo list` 的截止时间）自动从 UTC 转回本地时区。
-无需手动处理时区转换。当前时区从操作系统自动检测。
+任务调度参数（`--data` 中的 `time`/`date` 等）是**墙上时间**，按任务自身时区解释；CLI 不再把 `schedule_data` 转成 UTC。
+
+- 默认时区：从 `TZ` 环境变量、`/etc/localtime` 或 `/etc/timezone` 解析为具体 IANA 时区（兜底 `UTC`），创建任务时写入 `task.timezone` 并作为 `X-Timezone` 发送。
+- 覆盖时区：所有命令支持全局 `--tz`，例如 `na task create --name 洗碗 --schedule daily --data '{"time":"19:00"}' --tz Asia/Tokyo`；`na task update --name 洗碗 --tz Europe/Berlin` 可修改任务时区。
+- 时间点字段（`created_at`、待办截止 `due_start` 等）是 UTC 瞬时，`na task info` / `todo list` 等按 `--tz` 或本机时区格式化显示。
 
 > 默认配置存储在 `~/.na.yaml`，可通过 `-c` 指定其他路径。不需要设置环境变量。

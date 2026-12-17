@@ -7,14 +7,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 )
 
 // HTTPClient wraps the standard http.Client with base URL and auth token.
 type HTTPClient struct {
+	mu         sync.RWMutex
 	BaseURL    string
 	Token      string
 	FamilyID   string // set for family-scoped requests
+	Timezone   string // concrete IANA timezone sent as X-Timezone
 	AuthMethod string // "jwt" or "apikey", auto-detected
 	HTTPClient *http.Client
 }
@@ -33,13 +36,24 @@ func NewHTTPClient(baseURL, token string) *HTTPClient {
 
 // SetToken updates the auth token and re-detects the auth method.
 func (c *HTTPClient) SetToken(token string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.Token = token
 	c.AuthMethod = detectAuthMethod(token)
 }
 
 // SetFamilyID sets the X-Family-Id header value for family-scoped requests.
 func (c *HTTPClient) SetFamilyID(familyID string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.FamilyID = familyID
+}
+
+// SetTimezone sets the X-Timezone header value (concrete IANA timezone).
+func (c *HTTPClient) SetTimezone(tz string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.Timezone = tz
 }
 
 // detectAuthMethod returns "apikey" if token starts with "na_", otherwise "jwt".
@@ -52,6 +66,8 @@ func detectAuthMethod(token string) string {
 
 // SetBaseURL updates the base URL.
 func (c *HTTPClient) SetBaseURL(url string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.BaseURL = url
 }
 
@@ -63,7 +79,10 @@ func (c *HTTPClient) Do(method, path string, body, result interface{}) error {
 
 // do performs an HTTP request and unmarshals the JSON response.
 func (c *HTTPClient) do(method, path string, body, result interface{}) error {
-	url := c.BaseURL + path
+	c.mu.RLock()
+	baseURL, token, authMethod, familyID, timezone := c.BaseURL, c.Token, c.AuthMethod, c.FamilyID, c.Timezone
+	c.mu.RUnlock()
+	url := baseURL + path
 
 	var bodyReader io.Reader
 	if body != nil {
@@ -81,15 +100,18 @@ func (c *HTTPClient) do(method, path string, body, result interface{}) error {
 
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	if c.Token != "" {
-		if c.AuthMethod == "apikey" {
-			req.Header.Set("X-API-Key", c.Token)
+	if token != "" {
+		if authMethod == "apikey" {
+			req.Header.Set("X-API-Key", token)
 		} else {
-			req.Header.Set("Authorization", "Bearer "+c.Token)
+			req.Header.Set("Authorization", "Bearer "+token)
 		}
 	}
-	if c.FamilyID != "" {
-		req.Header.Set("X-Family-Id", c.FamilyID)
+	if familyID != "" {
+		req.Header.Set("X-Family-Id", familyID)
+	}
+	if timezone != "" {
+		req.Header.Set("X-Timezone", timezone)
 	}
 
 	resp, err := c.HTTPClient.Do(req)

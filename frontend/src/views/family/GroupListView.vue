@@ -8,6 +8,7 @@ import { useLoading } from '@/composables/useLoading'
 import { useConfirm } from '@/composables/useConfirm'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import { getFamilyRoleDef } from '@/composables/useFamilyRoles'
 import type { FamilyGroup, FamilyGroupMember } from '@/types'
 
 const { t } = useI18n()
@@ -51,7 +52,7 @@ async function loadGroups() {
   try {
     const members = await api.get<{ user_id: string; role: string }[]>('/members')
     const me = members.find(m => m.user_id === auth.user?.id)
-    isFamilyAdmin.value = me?.role === 'owner' || me?.role === 'admin'
+    isFamilyAdmin.value = getFamilyRoleDef(me?.role).CanManage()
   } catch { /* */ }
 }
 
@@ -82,7 +83,7 @@ async function openManage(groupId: string) {
 
 function isGroupOwner(): boolean {
   if (isFamilyAdmin.value) return true
-  return manageDetail.value?.members.some(m => m.user_id === auth.user?.id && m.role === 'owner') ?? false
+  return manageDetail.value?.members.some(m => m.user_id === auth.user?.id && getFamilyRoleDef(m.role).IsOwner()) ?? false
 }
 
 function isMember(groupId: string): boolean {
@@ -90,12 +91,12 @@ function isMember(groupId: string): boolean {
 }
 
 function isGroupOwnerOf(groupId: string): boolean {
-  return memberCache.value[groupId]?.some(m => m.user_id === auth.user?.id && m.role === 'owner') ?? false
+  return memberCache.value[groupId]?.some(m => m.user_id === auth.user?.id && getFamilyRoleDef(m.role).IsOwner()) ?? false
 }
 
 function isGroupAdmin(groupId: string): boolean {
   if (isFamilyAdmin.value) return true
-  return memberCache.value[groupId]?.some(m => m.user_id === auth.user?.id && m.role === 'owner') ?? false
+  return memberCache.value[groupId]?.some(m => m.user_id === auth.user?.id && getFamilyRoleDef(m.role).IsOwner()) ?? false
 }
 
 async function joinGroup(groupId: string) {
@@ -235,11 +236,11 @@ async function removeMember(userId: string) {
                     </div>
                     <span class="text-sm dark:text-gray-300 truncate">{{ m.user?.display_name || m.user_id }}</span>
                     <span class="text-xs px-1.5 py-0.5 rounded-full"
-                      :class="m.role === 'owner' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300' : 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-400'"
-                    >{{ m.role === 'owner' ? '组长' : '成员' }}</span>
+                      :class="getFamilyRoleDef(m.role).GroupBadgeClass()"
+                    >{{ getFamilyRoleDef(m.role).GroupLabel() }}</span>
                   </div>
                   <button
-                    v-if="isGroupOwner() && m.role !== 'owner'"
+                    v-if="isGroupOwner() && !getFamilyRoleDef(m.role).IsOwner()"
                     :disabled="loading[m.user_id]"
                     class="text-xs px-2 py-0.5 rounded text-danger hover:bg-red-50 dark:hover:bg-red-900/30 transition-colors"
                     @click="removeMember(m.user_id)"

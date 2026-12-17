@@ -4,7 +4,9 @@ import { useI18n } from '@/i18n'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import { renderTemplate } from '@/api/task-templates'
-import type { TaskTemplate, TemplateParameter } from '@/types'
+import type { TaskTemplate } from '@/types'
+import ParamField from '@/components/taskTemplate/fields/ParamField.vue'
+import { defaultValueForParam } from '@/components/taskTemplate/paramRegistry'
 
 const { t } = useI18n()
 const { error, setError, clearError } = useErrorHandler()
@@ -24,15 +26,7 @@ const rendering = ref(false)
 
 // Initialize default values
 props.template.parameters?.forEach(p => {
-  if (p.default !== undefined) {
-    params.value[p.key] = p.default
-  } else if (p.type === 'bool') {
-    params.value[p.key] = false
-  } else if (p.type === 'int' || p.type === 'float') {
-    params.value[p.key] = 0
-  } else {
-    params.value[p.key] = ''
-  }
+  params.value[p.key] = defaultValueForParam(p)
 })
 
 const hasParameters = computed(() => (props.template.parameters?.length || 0) > 0)
@@ -54,15 +48,6 @@ function handleCreate() {
   emit('create', rendered.value.task_defaults, rendered.value.extra_schema)
 }
 
-function inputType(p: TemplateParameter): string {
-  switch (p.type) {
-    case 'int': return 'number'
-    case 'float': return 'number'
-    case 'bool': return 'checkbox'
-    case 'time': return 'time'
-    default: return 'text'
-  }
-}
 </script>
 
 <template>
@@ -85,34 +70,7 @@ function inputType(p: TemplateParameter): string {
           </label>
           <p v-if="p.description" class="text-xs text-gray-400">{{ p.description }}</p>
 
-          <!-- Select -->
-          <select
-            v-if="p.type === 'select'"
-            v-model="params[p.key]"
-            class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm text-gray-900 dark:text-gray-100"
-          >
-            <option v-for="opt in p.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-          </select>
-
-          <!-- Checkbox -->
-          <label v-else-if="p.type === 'bool'" class="flex items-center gap-2 cursor-pointer">
-            <input
-              v-model="params[p.key]"
-              type="checkbox"
-              class="rounded border-gray-300 dark:border-gray-600 text-green-500 focus:ring-green-500"
-            />
-            <span class="text-sm text-gray-700 dark:text-gray-300">{{ p.label }}</span>
-          </label>
-
-          <!-- Text / Number -->
-          <input
-            v-else
-            v-model="params[p.key]"
-            :type="inputType(p)"
-            :placeholder="p.placeholder || ''"
-            :required="p.required"
-            class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-700 px-3 py-2 text-sm text-gray-900 dark:text-gray-100"
-          />
+          <ParamField v-model="params[p.key]" :param="p" />
         </div>
       </div>
 

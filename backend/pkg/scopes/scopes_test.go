@@ -1,6 +1,9 @@
 package scopes
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestValid_KnownScope(t *testing.T) {
 	for _, s := range All() {
@@ -76,6 +79,44 @@ func TestRouteScope_Known(t *testing.T) {
 func TestRouteScope_Unknown(t *testing.T) {
 	if s := RouteScope("GET", "/api/nonexistent"); s != "" {
 		t.Errorf("got %q, want empty", s)
+	}
+}
+
+func TestRouteScope_FormerlyBrokenRoutes(t *testing.T) {
+	cases := []struct{ method, path, want string }{
+		{"GET", "/api/tasks", TaskRead},
+		{"POST", "/api/tasks", TaskWrite},
+		{"PUT", "/api/tasks/:task_id", TaskWrite},
+		{"PUT", "/api/tasks/:task_id/enabled", TaskWrite},
+		{"GET", "/api/todos", TaskRead},
+		{"GET", "/api/todos/:todo_id", TaskRead},
+		{"PUT", "/api/todos/:todo_id", TaskWrite},
+		{"GET", "/api/members", FamilyRead},
+		{"PUT", "/api/members/:user_id/role", FamilyAdmin},
+		{"GET", "/api/locations", FloorPlanRead},
+		{"POST", "/api/locations", FloorPlanWrite},
+		{"GET", "/api/calendar", TaskRead},
+		{"GET", "/api/task-templates", TaskRead},
+		{"GET", "/api/task-templates/:code", TaskRead},
+		{"DELETE", "/api/task-template-subscriptions/:id", TaskWrite},
+		{"GET", "/api/users/me/api-keys", UserRead},
+		{"PUT", "/api/groups/:group_id/join-requests", FamilyAdmin},
+	}
+	for _, tc := range cases {
+		if got := RouteScope(tc.method, tc.path); got != tc.want {
+			t.Errorf("RouteScope(%s %s) = %q, want %q", tc.method, tc.path, got, tc.want)
+		}
+	}
+}
+
+func TestRouteKeys_WellFormed(t *testing.T) {
+	for k := range routeScopes {
+		if strings.Contains(k, "  ") {
+			t.Errorf("route key %q contains consecutive spaces", k)
+		}
+		if !strings.Contains(k, " /api/") {
+			t.Errorf("route key %q is not an API path", k)
+		}
 	}
 }
 

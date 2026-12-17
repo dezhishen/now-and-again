@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { FamilyGroup } from '@/types'
 import SubTaskEditor from '@/components/tasks/SubTaskEditor.vue'
+import { getDefaultTaskKind } from '@/composables/useTaskKinds'
 
 const steps = defineModel<any[]>({ required: true })
 const props = defineProps<{
@@ -13,7 +14,7 @@ function addStep() {
     task: {
       task: {
         name: '',
-        kind: 'simple',
+        kind: getDefaultTaskKind(),
         schedule_type: 'once',
         schedule_data: { time: '09:00' },
         group_id: '',

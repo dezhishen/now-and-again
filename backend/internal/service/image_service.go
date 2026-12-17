@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/dezhishen/now-and-again/backend/internal/apperr"
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
 )
 
@@ -58,7 +59,7 @@ func (s *ImageService) Save(ctx context.Context, file multipart.File, header *mu
 func (s *ImageService) GetFilePath(ctx context.Context, imageID string) (string, error) {
 	img, err := s.repo.FindImageByID(imageID)
 	if err != nil {
-		return "", fmt.Errorf("image not found")
+		return "", apperr.NotFound("image not found")
 	}
 	return filepath.Join(s.uploadDir, img.FilePath), nil
 }

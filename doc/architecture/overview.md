@@ -24,7 +24,56 @@
 │  SQLite                                  │
 └──────────────────────────────────────────┘
 
-backend/pkg/ — 公共类型、调度器、插件系统（taskkind / tasktemplate / locationkind / scheduler）
+backend/pkg/ — 公共类型、调度器、插件系统（schedule / taskkind / tasktemplate / locationkind / todopolicy / scheduler）
+```
+
+### 组件关系图
+
+```mermaid
+flowchart TB
+    subgraph Clients["客户端"]
+        WEB["Web SPA<br/>Vue 3 + Pinia + i18n"]
+        CLI["CLI<br/>Cobra"]
+        SDK["Go SDK"]
+        EXT["ICS 订阅客户端"]
+    end
+
+    subgraph Backend["Go 后端"]
+        MW["Middleware<br/>JWT / API Key / ScopeGuard"]
+        H["Handlers<br/>Gin"]
+        S["Services<br/>Task / Todo / Family / ICS / Template"]
+        REG["注册表与 Actions<br/>schedule · taskkind · todopolicy<br/>tasktemplate · locationkind"]
+        DISP["Dispatch / Scheduler<br/>pkg/scheduler"]
+        REPO["Repository<br/>GORM"]
+    end
+
+    DB[("SQLite")]
+
+    WEB -->|"REST + Cookie/Z or X-API-Key"| MW
+    CLI -->|"REST + X-API-Key"| MW
+    SDK -->|"REST + X-API-Key"| MW
+    EXT -->|"GET /api/ics/:token.ics"| H
+    MW --> H --> S
+    S --> REG
+    S --> REPO
+    DISP --> S
+    REPO --> DB
+    S -->|"复用"| DISP
+```
+
+### 策略/类型分发（开放封闭原则）
+
+所有多策略、多类型分支统一通过「注册表 map + Action 方法」分发；新增类型只需实现对应 Action 并在 `init()` 或注册函数中登记，主流程不做 `switch` / 类型等值判断。
+
+```mermaid
+flowchart LR
+    CALL["业务入口"] --> KEY["读取 type / strategy 字段"]
+    KEY --> GET["registry map.get(type)"]
+    GET --> ACT["Action 实例"]
+    ACT --> METHODS["调用 Action 方法<br/>Validate / Next / BuildData / Handle / Render"]
+    METHODS --> OUT["返回结果"]
+    NEW["新增类型"] -.->|"init() 注册"| REG[(注册表 map)]
+    REG -.-> GET
 ```
 
 ## 项目结构
@@ -43,8 +92,10 @@ backend/
     types/                 共享 DTO + model→DTO 转换
     model/                 共享 GORM 模型（BaseModel, TaskModel 等）
     contracts/             API 接口定义
-    scheduler/             任务调度引擎 (gocron) + 类型注册表
-    taskkind/              任务类型插件 (simple, inspection)
+    schedule/              调度语义 + Action 注册表 (once/daily/weekly/monthly/yearly/interval)
+    scheduler/             任务调度引擎 (按 NextOccurrence 单跳重排)
+    todopolicy/            上一条待办处理策略注册表 (keep/update_time/skip/allow_multiple)
+    taskkind/              任务类型插件 (simple, inspection, chain)
     tasktemplate/          任务模板系统 (Provider 接口 + 内置 + HTTP 订阅)
     locationkind/          地点类型插件 (indoor)
     timeutil/              时间工具
@@ -76,7 +127,9 @@ frontend/
 | 任务类型 | `pkg/taskkind/` | `useTaskKinds` | simple, inspection, chain |
 | 任务模板 | `pkg/tasktemplate/` | — | builtin, http |
 | 地点类型 | `pkg/locationkind/` | `useLocationKinds` | indoor |
-| 调度类型 | `pkg/scheduler/` | — | once, daily, weekly, monthly, interval |
+| 调度类型 | `pkg/schedule/`（Action 注册表） | `components/schedule/registry.ts` | once, daily, weekly, monthly, yearly, interval |
+| 上一条待办策略 | `pkg/todopolicy/` | 任务表单策略下拉 | keep, update_time, skip, allow_multiple |
+| ICS 鉴权类型 | `internal/service/ics_auth_*.go` | `views/family/icsAuthRegistry.ts` | api_key, basic |
 
 新增类型只需实现接口并注册（`init()` 自动注册），无需修改任何现有代码。
 
@@ -91,7 +144,7 @@ taskkind 各类型实现细节请参考：
 
 ```
 TaskModel.OwnerKind  →  记录"当前由哪个 handler 持有编排语义"
-  - 用户直建：DB 默认 "simple"
+  - 用户直建：OwnerKind 为空，按 Task.Kind 分发
   - OwnerKind 为空或默认值时：按 Task.Kind 分发
   - OwnerKind 为非默认值时：优先分发到 OwnerKind 对应 handler
 
@@ -156,10 +209,28 @@ taskkind.TaskStorage（注入给 Handler 的方法集合）
 
 ### 插件注册模式
 
-- **taskkind**：`TaskManager` struct 管理 Handler 注册表
-- **scheduler**：`Registry` struct（含 `sync.RWMutex`）管理调度类型注册表
-- **locationkind**：包级 `map[string]Handler` + `Register()` 函数
-- **GORM 迁移注册**：插件通过 `model.RegisterModel()` 在 `init()` 中注册模型，`AutoMigrate` 动态发现，无需手动维护模型列表
+- **统一约定**：多策略/多类型场景禁止在主流程使用 `if type == ...` / `switch` 分发；一律注册到 `map`，主流程 `map.get(type)` 取 Action 后调用方法。
+- **扩展目标**：新增任务类型 / 调度类型 / todo 策略等扩展时，只新增子模块并完成自注册，不修改业务主干；前端通过 `import.meta.glob` 自动发现插件模块，后端各插件通过 `init()` 注册（插件目录中的独立注册文件负责 import）。
+
+| 扩展点 | 新增内容（只写子模块） | 自动发现/注册方式 |
+|---|---|---|
+| 任务类型（后端） | 新增 `pkg/taskkind/<kind>/` 包；在 `pkg/taskkind/builtin/<kind>.go` 新增一个 blank import 注册文件 | 服务只 import `pkg/taskkind/builtin` |
+| 任务类型（前端） | 新增 `components/tasks/kinds/<kind>/plugin.ts`（默认导出注册函数）及组件 | `components/tasks/init.ts` 自动 glob `kinds/*/plugin.ts` |
+| 调度类型（后端） | 新增 `pkg/schedule/<type>.go`，实现 `Action` 并在 `init()` 中 `Register` | 同包 `init()` 自动执行 |
+| 调度类型（前端） | 新增 `components/schedule/types/<order>-<name>.ts`（含字段组件与 Action 方法） | `schedule/registry.ts` 自动 glob `types/*.ts` |
+| todo 策略 | 新增 `pkg/todopolicy/builtin/<name>.go`，`init()` 中 `todopolicy.Register` | `/api/task-policies` 自动返回，前端自动展示 description |
+| 地点类型（后端） | 新增 `pkg/locationkind/<kind>/` 包 + `pkg/locationkind/builtin/<kind>.go` | 服务只 import `pkg/locationkind/builtin` |
+| 地点类型（前端） | 新增 `components/locations/kinds/<kind>/plugin.ts` | `components/locations/init.ts` 自动 glob |
+| 模板 Provider | 新增 provider 包 + `pkg/tasktemplate/providers/<name>.go` | `task_template_service` 只 import `providers` |
+| 模板参数类型（前端） | 新增 `components/taskTemplate/paramTypes/<order>-<name>.ts` | `paramRegistry.ts` 自动 glob |
+| ICS 鉴权类型（后端） | 在 `internal/service/` 新增实现 `icsAuthStrategy` 的文件，`init()` 中注册 | 服务层 map 查找 |
+| ICS 鉴权类型（前端） | 新增 `views/family/icsAuthTypes/<order>-<name>.ts` | `icsAuthRegistry.ts` 自动 glob |
+| CLI 任务类型 UI | 在 `cli/cmd/` 新增 `task_kind_<kind>.go`，`init()` 注册 `taskui` | 同包 `init()` 自动执行 |
+
+- **taskkind**：`TaskManager` struct 管理 Handler 注册表；`TaskStorage` 注入复合 handler 的委托能力。
+- **tasktemplate**：`Provider` 注册表 + 可选能力接口（如 `FamilyRefreshPolicy`），服务层不按具体 Provider 类型分支。
+- **HTTP 错误与校验消息**：`handlers.go` 中 `appErrorActions` / `validationMessageActions` 按 kind/tag 查找 Action。
+- **GORM 迁移注册**：插件通过 `model.RegisterModel()` 在 `init()` 中注册模型，`AutoMigrate` 动态发现，无需手动维护模型列表。
 
 ### 认证
 
@@ -182,7 +253,8 @@ taskkind.TaskStorage（注入给 Handler 的方法集合）
 
 ### 任务系统
 
-- 调度类型：once / daily / weekly / monthly / interval
+- 调度类型：once / daily / weekly / monthly / yearly / interval
+- 上一条待办处理策略：keep / update_time / skip / allow_multiple（`previous_todo_strategy`）
 - 请求体统一为 `{ task, extra }` 格式
 - 巡检任务：检查项 → 分支 → 异常时自动创建跟进子任务
 - display_summary 字段：列表视图无需额外查询
@@ -204,33 +276,49 @@ taskkind.TaskStorage（注入给 Handler 的方法集合）
 
 ### 时区与时间处理
 
-**核心原则：后端内部全部使用 UTC，客户端在 API 边界做转换。**
+**核心原则：调度时间是墙上时间 + 任务显式 IANA 时区；时间点是 UTC 瞬时。**
+
+#### 数据模型
+
+- `families.timezone`：家庭默认时区（IANA，如 `Asia/Shanghai`），仅用于新建任务默认值、家庭设置默认视图与日历默认视图；修改不影响已有任务。
+- `tasks.timezone`：每个任务的具体 IANA 时区（不接受 `Local` 等宿主依赖值）。
+- `tasks.schedule_data`：`time`/`date`/`days`/`month`/`day`/`start_date` 均为 `tasks.timezone` 下的墙上时间，从不按 UTC 解释。
+- `tasks.scheduled_at`：`once` 任务的权威 UTC 瞬时；由服务端由墙上时间 + 时区推导（夏令时跳变点的不存在本地时间拒绝创建）。
+- 其余瞬时字段（`created_at`、`completed_at`、`due_start`、`due_date`、`joined_at` 等）仍为 UTC RFC3339 `Z`，客户端按显示时区格式化。
+- 服务端进程时区无关：调度器固定 `time.UTC` 并嵌入 `time/tzdata`。
 
 #### 后端
 
-- `pkg/timeutil` — 禁止直接使用 `time.Now()`，必须使用 `timeutil.Now()`（始终返回 UTC）。
-- 所有 `time.Time` 字段在数据库和 API 响应中均为 UTC，后端不提供任何时区配置选项。
-- 调度器内部计算全部使用 `time.UTC`，时区转换完全由客户端负责。
+- `pkg/schedule`：调度语义唯一来源——`ParseData/Validate/Normalize/NextOccurrence/OccurrencesBetween/DayBounds`；处理夏令时不存在时间（循环任务顺延至首个有效时间，`once` 拒绝）、模糊时间取最早、月末/闰年跳过等规则。
+- `pkg/timeutil`：`Now()` 始终 UTC；`ValidateTimezone` 拒绝空值/`Local`/非法 IANA。
+- `pkg/scheduler`：基于 `schedule.NextOccurrence` 的统一一次性重排（每次只挂下一跳，重复任务触发后重排；`once` 触发后移除）；任务携带 `Timezone` 与 `ScheduledAt`。
+- `task_service`：创建/更新按任务时区校验并规范化 `schedule_data`；待办 `due_start` 锚定触发瞬时（而非当前时间）；手动触发按任务时区当日边界查重。
+- 日历按 `X-Timezone`（或家庭默认）视图时区分桶；ICS 用任务 `TZID` + 墙上时间 RRULE。
+- 迁移 v2 自动把旧版 UTC `schedule_data` 回填为任务时区墙上时间并建立 `schema_migrations` + 迁移前备份。
 
 #### Web 前端
 
-- `composables/timezone.ts` 提供完整的 UTC↔local 转换：
-  - `localTimeToUTC(localTime)` / `utcTimeToLocal(utcTime)` — "HH:MM" 时间互转
-  - `localDateTimeToUTC(date, time)` / `utcDateTimeToLocal(date, time)` — 日期+时间互转
-  - `requestToUTC(obj)` / `responseToLocal(obj)` — schedule_data 深层次递归转换
-- Axios 拦截器在请求/响应时自动调用转换函数，对业务代码透明。
+- `composables/timezone.ts` 只保留时区校验/设备时区解析/墙上时间↔UTC 瞬时换算（用于预览）与展示格式化；API 边界不再做 `schedule_data` 的 UTC 互转。
+- API 客户端每次请求自动携带 `X-Timezone`（设备 IANA 时区）。
+- 任务表单提供时区来源选择：家庭默认 / 当前设备 / 自定义 IANA；保存时总是落具体 IANA 时区到任务。
+- 日历直接展示后端按视图时区换算好的日期与时间。
 
 #### CLI + SDK
 
-- `sdk/timezone.go` — Go 版本的时区转换，与前端逻辑完全对齐：
-  - `localTimeToUTC` / `utcTimeToLocal` / `localDateTimeToUTC` / `utcDateTimeToLocal`
-  - `scheduleDataToUTC` / `scheduleDataToLocal` — schedule_data map 的递归转换
-- SDK 的 `NA` 结构体持有 `timezone *time.Location` 字段，默认 `time.Local`（操作系统时区）。
-- `CreateTask` / `UpdateTask` 自动将 schedule_data 中的时间从 local→UTC 再发送。
-- `FormatTime(t, layout)` 将 UTC 时间转为本地时区后格式化显示。
-- 模板创建任务（`CreateTaskFromTemplate`）跳过转换，因为模板渲染结果已是 UTC。
+- `sdk/timezone.go`：只保留时区配置、IANA 名称解析（避免 `Local`）、`FormatTime` 展示格式化；不再转换 `schedule_data`。
+- SDK HTTP 客户端自动发送 `X-Timezone`；`CreateTask` 在 `task.timezone` 为空时填入已解析时区，`UpdateTask` 仅在调度字段变化时填入，避免仅改名覆盖任务时区；`CreateTaskFromTemplate` 写入墙上时间与具体时区。
+- CLI 全局 `--tz`（如 `na task create --tz Asia/Tokyo`），默认从 `TZ` 环境变量/`/etc/localtime`/`/etc/timezone` 解析具体 IANA 时区（兜底 `UTC`）。
 
-> **用户视角**：在 Web UI 或 CLI 中输入时间时，始终使用本地时间，转换完全透明。
+> **用户视角**：在 Web UI、CLI 或模板中输入的调度时间均按任务时区（默认家庭时区/设备时区）解释，不会被宿主或服务器时区暗中偏移。
+
+### 请求作用域、错误与依赖注入
+
+- `internal/requestctx`：类型化 `Scope{UserID, FamilyID, RequestTimezone}`；handler/middleware 统一注入，服务层通过 `requestctx.UserID/FamilyID/RequestTimezone` 读取，禁止裸字符串 context key。
+- `internal/apperr`：业务错误按 `KindNotFound/Forbidden/Conflict/Validation/BadRequest/Unauthorized/Internal` 分类，handler 优先用 `errors.As` 映射 HTTP 状态，旧字符串匹配仅作兼容兜底。
+- 服务依赖注入：`service.TaskScheduler` 与 `service.Clock` 接口抽象调度器与时钟，`TaskService`/`TodoService` 通过 `taskOrchestrator` 注入；调度注册与待办生成抽取到 `task_dispatch.go`，测试使用 fake 实现。
+- `pkg/timeutil` 缓存有效的 IANA `*time.Location`；迁移 v2 使用显式固定 checksum。
+- SDK `HTTPClient` 配置字段通过 `RWMutex` 快照读取，允许并发调用 `SetToken/SetFamilyID/SetTimezone` 与请求。
+- 前端 API 客户端统一走单条 `request()` 管线（主动刷新、401 重试、错误映射），`getRaw/postRaw/...` 仅作为兼容别名。
 
 ### 错误处理体系
 

@@ -11,6 +11,8 @@ import {
   getInspectComponent,
   getCreateLabelKey,
   getDefaultCheckItems,
+  getDefaultTaskKind,
+  getTaskKindColor,
   buildDisplaySummary,
   serializeExtra,
   parseExtra,
@@ -187,5 +189,46 @@ describe('parseExtra', () => {
   it('should return [] when no parser registered', () => {
     const result = parseExtra('nonexistent', null)
     expect(result).toEqual([])
+  })
+})
+
+describe('getDefaultTaskKind', () => {
+  it('should fall back to the first ordered kind when no default is registered', () => {
+    registerTaskKind('fallback-first', {
+      card: DummyComponent,
+      todoActions: DummyComponent,
+      labelKey: 'fallback.first' as any,
+      createLabelKey: '' as any,
+      order: -1,
+    })
+    expect(getDefaultTaskKind()).toBe('fallback-first')
+  })
+
+  it('should use the kind marked as default', () => {
+    registerTaskKind('registered-default', {
+      card: DummyComponent,
+      todoActions: DummyComponent,
+      labelKey: 'registered.default' as any,
+      createLabelKey: '' as any,
+      isDefault: true,
+    })
+    expect(getDefaultTaskKind()).toBe('registered-default')
+  })
+})
+
+describe('getTaskKindColor', () => {
+  it('should return the registered calendar color', () => {
+    registerTaskKind('colored-kind', {
+      card: DummyComponent,
+      todoActions: DummyComponent,
+      labelKey: 'colored.kind' as any,
+      createLabelKey: '' as any,
+      calendarColorClass: 'bg-amber-500',
+    })
+    expect(getTaskKindColor('colored-kind')).toBe('bg-amber-500')
+  })
+
+  it('should fall back to gray for unknown kinds', () => {
+    expect(getTaskKindColor('nonexistent')).toBe('bg-gray-500')
   })
 })

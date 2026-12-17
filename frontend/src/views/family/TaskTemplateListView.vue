@@ -13,8 +13,10 @@ import type { TaskTemplate, TaskTemplateSubscription } from '@/types'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import TemplateRenderDialog from '@/components/taskTemplate/TemplateRenderDialog.vue'
 import TemplateWizard from '@/components/taskTemplate/TemplateWizard.vue'
+import { getTaskKind, getTaskKindBadgeClass } from '@/composables/useTaskKinds'
+import { templateProviderLabel } from '@/composables/useTemplateProviders'
 
-const { t } = useI18n()
+const { t, td } = useI18n()
 const toast = useToast()
 const router = useRouter()
 const { loading, withLoading } = useLoading()
@@ -163,9 +165,9 @@ function handleCreateTask(taskDefaults: any, extraSchema: any) {
   showRenderDialog.value = false
 }
 
-const kindLabel: Record<string, string> = {
-  simple: '简单任务',
-  inspection: '巡检任务',
+function taskKindLabel(kind: string): string {
+  const key = getTaskKind(kind)?.labelKey
+  return key ? td(key) : kind
 }
 
 onMounted(() => {
@@ -220,8 +222,8 @@ watch(refreshKey, (newVal) => {
             <!-- Kind badge (top-right corner) -->
             <div class="absolute -top-0.5 -right-0.5 w-14 h-14 overflow-hidden z-10">
               <div class="absolute top-2.5 -right-[18px] w-16 text-white text-[10px] font-medium text-center leading-4 rotate-45 shadow-sm"
-                :class="tmpl.kind === 'inspection' ? 'bg-purple-500' : 'bg-blue-400'"
-              >{{ kindLabel[tmpl.kind] || tmpl.kind }}</div>
+                :class="getTaskKindBadgeClass(tmpl.kind)"
+              >{{ taskKindLabel(tmpl.kind) }}</div>
             </div>
             <div v-if="isFamilyAdmin && tmpl.family_id" class="absolute top-2 right-2 flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity z-20">
               <button
@@ -244,7 +246,7 @@ watch(refreshKey, (newVal) => {
             </p>
             <div class="flex items-center justify-between text-xs text-gray-400 dark:text-gray-500 h-5">
               <span class="text-[10px] px-1 py-0.5 rounded bg-gray-100 dark:bg-gray-700">
-                {{ tmpl.provider_code === 'family' ? '自定义' : '系统' }}
+                {{ templateProviderLabel(tmpl.provider_code) }}
               </span>
               <span v-if="tmpl.parameters?.length">
                 {{ tmpl.parameters.length }} {{ t('taskTemplate.parameters') }}

@@ -1,6 +1,6 @@
 # 数据库 Schema
 
-> GORM AutoMigrate 管理，UUID 主键由 `BaseModel.BeforeCreate` 生成。
+> 由版本化自动迁移管理（`schema_migrations`，迁移前自动备份 SQLite 文件到 `<data_dir>/backups/`），UUID 主键由 `BaseModel.BeforeCreate` 生成。
 
 ## 表清单
 
@@ -10,7 +10,8 @@
 | `accounts` | 账户 | user_id, provider, username, password_hash |
 | `roles` | 角色 | name, description |
 | `user_roles` | 用户角色关联 | user_id, role_id |
-| `families` | 家庭 | name, invite_code, created_by |
+| `schema_migrations` | 迁移版本记录 | version (PK), name, checksum, applied_at |
+| `families` | 家庭 | name, invite_code, created_by, timezone |
 | `family_members` | 家庭成员 | family_id, user_id, role, status |
 | `family_groups` | 家庭小组 | family_id, name, description |
 | `family_group_members` | 小组成员 | group_id, user_id, role, status |
@@ -20,7 +21,7 @@
 | `floor_plans` | 户型图 | family_id, label, image_id, is_cover, width, height |
 | `locations` | 地点（一级实体） | family_id, floor_plan_id(可选), kind, name, color |
 | `system_settings` | 系统配置 | key (PK), value |
-| `tasks` | 任务 | family_id, name, schedule_type, schedule_data, enabled, kind, owner_kind, display_summary, group_id, location_id, parent_task_id, is_root |
+| `tasks` | 任务 | family_id, name, schedule_type, schedule_data, timezone, scheduled_at, enabled, kind, owner_kind, previous_todo_strategy, display_summary, group_id, location_id, parent_task_id, is_root |
 | `todos` | 待办事项 | task_id, family_id, location_id, status, remark, due_start, due_date |
 | `task_logs` | 操作日志 | task_id, todo_id, status, message, log_type, operator_id |
 | `chain_steps` | 任务链步骤 | task_id(root), sort_order, name, kind, group_id, location_id, child_task_id |
@@ -42,7 +43,7 @@
 | `family_group_members` | UNIQUE(group_id, user_id) |
 | `refresh_token_models` | UNIQUE(token_hash) |
 | `api_key_models` | UNIQUE(key_hash), UNIQUE(key_prefix) |
-| `tasks` | (is_root, family_id), family_id, group_id, location_id, parent_task_id |
+| `tasks` | (is_root, family_id), family_id, group_id, location_id, parent_task_id, scheduled_at |
 | `locations` | family_id, floor_plan_id |
 | `task_templates` | UNIQUE(family_id, provider_code, template_code) |
 | `task_template_subscriptions` | (family_id, provider_code) |
@@ -51,11 +52,14 @@
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `kind` | varchar(16) | 任务类型：simple / inspection / chain |
-| `owner_kind` | varchar(16) | 所有权 handler 类型（代码字段名：OwnerKind），DB 默认 `simple`。inspection 子任务=`inspection`，chain 子任务=`chain`。`CompleteTodo` 调度优先使用此字段 |
+| `kind` | varchar(16) | 插件定义的 kind（内置：simple / inspection / chain）；DB 默认空字符串，由任务类型注册表规范化 |
+| `owner_kind` | varchar(16) | 所有权 handler 类型（代码字段名：OwnerKind），DB 默认空字符串。为空时按 `kind` 分发；inspection 子任务=`inspection`，chain 子任务=`chain`。`CompleteTodo` 调度优先使用此字段 |
 | `parent_task_id` | char(36) nullable | 父任务，链式为 root→S1→S2 链表结构 |
 | `is_root` | bool | 是否为任务树根节点 |
+| `timezone` | varchar(64) | 任务 IANA 时区；`schedule_data` 的墙上时间按此解释（迁移 v2 回填旧数据） |
+| `scheduled_at` | datetime nullable | `once` 任务的权威 UTC 瞬时（由日期+时间+时区推导） |
 | `display_summary` | varchar(256) | 插件填充的列表展示文本（如 chain 的 `A→B→C`） |
+| `previous_todo_strategy` | varchar(32) | 上次待办处理策略：`keep`（保留并跳过本次生成，默认）/ `update_time`（更新时间）/ `skip`（跳过上次并生成本次）/ `allow_multiple`（允许并存）；策略通过 `init()` 注册 |
 
 ## 插件表
 

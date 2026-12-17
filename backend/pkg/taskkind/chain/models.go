@@ -14,7 +14,7 @@ type ChainStepModel struct {
 	TaskID      string         `gorm:"index;type:char(36);not null"                              json:"task_id"`
 	SortOrder   int            `gorm:"not null"                                                   json:"sort_order"`
 	Name        string         `gorm:"size:128;not null"                                          json:"name"`
-	Kind        string         `gorm:"size:16;not null;default:simple"                            json:"kind"`
+	Kind        string         `gorm:"size:16;not null;default:''"                            json:"kind"`
 	GroupID     sql.NullString `gorm:"type:char(36)"                                              json:"-"`
 	LocationID  sql.NullString `gorm:"type:char(36)"                                              json:"-"`
 	ChildTaskID string         `gorm:"index;type:char(36)"                                        json:"child_task_id"`

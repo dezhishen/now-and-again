@@ -5,7 +5,7 @@ import { useToast } from '@/composables/useToast'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import { createFamilyTemplate, updateFamilyTemplate } from '@/api/task-templates'
-import { getTaskKind } from '@/composables/useTaskKinds'
+import { getTaskKind, getDefaultTaskKind } from '@/composables/useTaskKinds'
 import type { TaskTemplate, TemplateParameter } from '@/types'
 
 import BasicInfoStep from './steps/BasicInfoStep.vue'
@@ -35,7 +35,7 @@ const saving = ref(false)
 const templateCode = ref('')
 const name = ref('')
 const description = ref('')
-const kind = ref('simple')
+const kind = ref(getDefaultTaskKind())
 const icon = ref('')
 const sortOrder = ref(0)
 const enabled = ref(true)
@@ -55,23 +55,63 @@ interface StepDef {
   id: string
   label: string
   component: Component
+  bind: () => Record<string, any>
+}
+
+function bindBasic() {
+  return {
+    templateCode: templateCode.value, name: name.value, description: description.value,
+    kind: kind.value, icon: icon.value, sortOrder: sortOrder.value, enabled: enabled.value,
+    codeManuallyEdited: codeManuallyEdited.value,
+    editing: props.editing,
+  }
+}
+
+function bindExtra() {
+  // Plugin-provided visual editor binds extraData; fallback raw YAML binds both raw editors.
+  if (getTaskKind(kind.value)?.templateWizardStep) {
+    return { modelValue: extraData }
+  }
+  return { taskDefaults: taskDefaultsRaw, extraSchema: extraSchemaRaw }
+}
+
+function bindParams() {
+  return { parameters }
+}
+
+function bindPreview() {
+  const plugin = getTaskKind(kind.value)
+  return {
+    templateCode: templateCode.value,
+    name: name.value,
+    description: description.value,
+    kind: kind.value,
+    icon: icon.value,
+    sortOrder: sortOrder.value,
+    enabled: enabled.value,
+    parameters: parameters.value,
+    taskDefaults: taskDefaultsRaw.value,
+    extraSchema: plugin?.templateWizardStep
+      ? (plugin.serializeExtra?.(extraData.value ?? []) ?? {})
+      : extraSchemaRaw.value,
+  }
 }
 
 const steps = computed<StepDef[]>(() => {
   const list: StepDef[] = [
-    { id: 'basic', label: '基本信息', component: markRaw(BasicInfoStep) },
-    { id: 'params', label: '参数配置', component: markRaw(ParamsStep) },
+    { id: 'basic', label: '基本信息', component: markRaw(BasicInfoStep), bind: bindBasic },
+    { id: 'params', label: '参数配置', component: markRaw(ParamsStep), bind: bindParams },
   ]
 
   const plugin = getTaskKind(kind.value)
   if (plugin?.templateWizardStep) {
-    list.push({ id: 'extra', label: plugin.wizardStepLabel || '类型配置', component: markRaw(plugin.templateWizardStep) })
+    list.push({ id: 'extra', label: plugin.wizardStepLabel || '类型配置', component: markRaw(plugin.templateWizardStep), bind: bindExtra })
   } else {
-    list.push({ id: 'extra', label: '高级配置', component: markRaw(RawEditorStep) })
+    list.push({ id: 'extra', label: '高级配置', component: markRaw(RawEditorStep), bind: bindExtra })
   }
 
   list.push(
-    { id: 'preview', label: '预览确认', component: markRaw(PreviewStep) },
+    { id: 'preview', label: '预览确认', component: markRaw(PreviewStep), bind: bindPreview },
   )
   return list
 })
@@ -193,44 +233,8 @@ async function handleSave() {
 
 const currentStepDef = computed(() => steps.value[currentStep.value])
 
-/** Returns the correct v-model binding based on step id */
-const stepModel = computed<Record<string, any>>(() => {
-  const id = currentStepDef.value?.id
-  switch (id) {
-    case 'basic':
-      return {
-        templateCode: templateCode.value, name: name.value, description: description.value,
-        kind: kind.value, icon: icon.value, sortOrder: sortOrder.value, enabled: enabled.value,
-        codeManuallyEdited: codeManuallyEdited.value,
-        editing: props.editing,
-      }
-    case 'extra':
-      // Check if plugin has a component → bind extraData; otherwise bind raw YAML
-      if (getTaskKind(kind.value)?.templateWizardStep) {
-        return { modelValue: extraData }
-      }
-      return { taskDefaults: taskDefaultsRaw, extraSchema: extraSchemaRaw }
-    case 'params':
-      return { parameters }
-    case 'preview':
-      return {
-        templateCode: templateCode.value,
-        name: name.value,
-        description: description.value,
-        kind: kind.value,
-        icon: icon.value,
-        sortOrder: sortOrder.value,
-        enabled: enabled.value,
-        parameters: parameters.value,
-        taskDefaults: getTaskKind(kind.value)?.templateWizardStep ? taskDefaultsRaw.value : taskDefaultsRaw.value,
-        extraSchema: getTaskKind(kind.value)?.templateWizardStep
-          ? (getTaskKind(kind.value)?.serializeExtra?.(extraData.value ?? []) ?? {})
-          : extraSchemaRaw.value,
-      }
-    default:
-      return {}
-  }
-})
+/** Returns the v-model binding provided by the active step definition. */
+const stepModel = computed<Record<string, any>>(() => currentStepDef.value?.bind() || {})
 
 // Fun fact: for "extra" step with plugin component, we use :model-value / @update:model-value
 // For fallback, we pass taskDefaults + extraSchema as props with .sync

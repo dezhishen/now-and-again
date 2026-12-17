@@ -11,8 +11,31 @@ import (
 // Version is set at build time via ldflags: -X github.com/dezhishen/now-and-again/backend/internal/handler.Version=v1.2.3
 var Version = "dev"
 
-func RegisterRoutes(public *gin.Engine, auth, adminAuth, familyAuth, ownerAuth *gin.RouterGroup, c *contracts.AllContracts, imgHandler *ImageHandlers, settingsHandler *SettingsHandlers, taskHandler *TaskHandlers, todoHandler *TodoHandlers, logHandler *LogHandlers, icsHandler *IcsHandlers, calendarHandler *CalendarHandlers, locationHandler *LocationHandlers, taskTemplateHandler *TaskTemplateHandlers) {
-	h := NewHandlers(c)
+// RouteDeps groups every handler and router group needed to register routes.
+type RouteDeps struct {
+	Router       *gin.Engine
+	Auth         *gin.RouterGroup
+	AdminAuth    *gin.RouterGroup
+	FamilyAuth   *gin.RouterGroup
+	OwnerAuth    *gin.RouterGroup
+	Contracts    *contracts.AllContracts
+	Image        *ImageHandlers
+	Settings     *SettingsHandlers
+	Task         *TaskHandlers
+	Todo         *TodoHandlers
+	Log          *LogHandlers
+	Ics          *IcsHandlers
+	Calendar     *CalendarHandlers
+	Location     *LocationHandlers
+	TaskTemplate *TaskTemplateHandlers
+}
+
+func RegisterRoutes(d RouteDeps) {
+	public, auth, adminAuth, familyAuth, ownerAuth := d.Router, d.Auth, d.AdminAuth, d.FamilyAuth, d.OwnerAuth
+	h := NewHandlers(d.Contracts)
+	imgHandler, settingsHandler := d.Image, d.Settings
+	taskHandler, todoHandler, logHandler, icsHandler := d.Task, d.Todo, d.Log, d.Ics
+	calendarHandler, locationHandler, taskTemplateHandler := d.Calendar, d.Location, d.TaskTemplate
 
 	// ── Public ──────────────────────────────────────────────────
 	public.GET("/api/system/status", func(c *gin.Context) {
@@ -39,6 +62,7 @@ func RegisterRoutes(public *gin.Engine, auth, adminAuth, familyAuth, ownerAuth *
 	auth.PUT("/api/users/me", h.User.UpdateMe)
 	auth.PUT("/api/users/me/password", h.User.ChangePassword)
 	auth.GET("/api/users/me/families", h.Family.ListMyFamilies)
+	auth.GET("/api/task-policies", taskHandler.ListPreviousTodoStrategies)
 
 	// ── Admin-only ──────────────────────────────────────────────
 	adminAuth.GET("/api/admin/users", h.User.ListUsers)
@@ -134,4 +158,22 @@ func RegisterRoutes(public *gin.Engine, auth, adminAuth, familyAuth, ownerAuth *
 
 	// ── Task Template Subscriptions (family-visible) ────────────
 	familyAuth.GET("/api/task-template-subscriptions", taskTemplateHandler.FamilyListSubscriptions)
+
+	// ── Task Template admin-only routes ─────────────────────────
+	adminAuth.POST("/api/admin/task-templates/providers/:code/refresh", taskTemplateHandler.AdminRefreshProvider)
+	adminAuth.GET("/api/admin/task-template-subscriptions", taskTemplateHandler.AdminListSubscriptions)
+	adminAuth.POST("/api/admin/task-template-subscriptions", taskTemplateHandler.AdminCreateSubscription)
+	adminAuth.PUT("/api/admin/task-template-subscriptions/:id", taskTemplateHandler.AdminUpdateSubscription)
+	adminAuth.DELETE("/api/admin/task-template-subscriptions/:id", taskTemplateHandler.AdminDeleteSubscription)
+	adminAuth.POST("/api/admin/task-template-subscriptions/:id/refresh", taskTemplateHandler.AdminRefreshSubscription)
+
+	// ── Family-owner template routes ────────────────────────────
+	ownerAuth.POST("/api/task-templates", taskTemplateHandler.CreateFamily)
+	ownerAuth.PUT("/api/task-templates/:code", taskTemplateHandler.UpdateFamily)
+	ownerAuth.DELETE("/api/task-templates/:code", taskTemplateHandler.DeleteFamily)
+	ownerAuth.POST("/api/task-templates/providers/:code/refresh", taskTemplateHandler.RefreshFamilyProvider)
+	ownerAuth.POST("/api/task-template-subscriptions", taskTemplateHandler.FamilyCreateSubscription)
+	ownerAuth.PUT("/api/task-template-subscriptions/:id", taskTemplateHandler.FamilyUpdateSubscription)
+	ownerAuth.DELETE("/api/task-template-subscriptions/:id", taskTemplateHandler.FamilyDeleteSubscription)
+	ownerAuth.POST("/api/task-template-subscriptions/:id/refresh", taskTemplateHandler.FamilyRefreshSubscription)
 }

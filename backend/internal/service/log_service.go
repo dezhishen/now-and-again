@@ -10,10 +10,10 @@ import (
 )
 
 type LogService struct {
-	repo *repository.TaskRepo
+	repo logStore
 }
 
-func NewLogService(repo *repository.TaskRepo) *LogService {
+func NewLogService(repo logStore) *LogService {
 	return &LogService{repo: repo}
 }
 
@@ -24,11 +24,17 @@ func (s *LogService) ListLogs(ctx context.Context, taskID uuid.UUID, limit, offs
 }
 
 func (s *LogService) ListTaskLogs(ctx context.Context, taskID uuid.UUID, limit, offset int, userOnly bool) ([]types.TaskLog, error) {
+	task, err := s.repo.FindTaskByID(taskID.String())
+	if err != nil {
+		return nil, err
+	}
+	if err := requireActiveFamily(ctx, task.FamilyID); err != nil {
+		return nil, err
+	}
 	if limit <= 0 {
 		limit = 50
 	}
 	var logs []repository.TaskLogModel
-	var err error
 	if userOnly {
 		logs, err = s.repo.ListUserLogs(taskID.String(), limit, offset)
 	} else {

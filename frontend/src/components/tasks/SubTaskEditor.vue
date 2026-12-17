@@ -20,24 +20,8 @@ export interface SubTaskData {
   extra?: any
 }
 
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
-
 export function scheduleSummary(task: SubTaskModel): string {
-  const d = task.schedule_data || {}
-  switch (task.schedule_type) {
-    case 'once': return `${d.date || '?'} ${d.time || ''}`.trim()
-    case 'daily': return `每天${d.time || ''}`
-    case 'weekly': {
-      const days = (d.days || []).map((n: number) => WEEKDAYS[n - 1] || n).join(',')
-      return `每周${days}${d.time || ''}`
-    }
-    case 'monthly': {
-      const days = (d.days || []).join(',')
-      return `每月${days}日${d.time || ''}`
-    }
-    case 'interval': return `每${d.days?.[0] || '?'}天${d.time || ''}`
-    default: return task.schedule_type || ''
-  }
+  return compactScheduleLabel(task.schedule_type, task.schedule_data || {})
 }
 
 /** One-line description: "任务名 (每天09:00)" */
@@ -50,9 +34,10 @@ export function subTaskOneLiner(task: SubTaskModel): string {
 <script setup lang="ts">
 import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useI18n } from '@/i18n'
-import type { I18nKey } from '@/i18n'
 import type { FamilyGroup } from '@/types'
-import { getTaskKinds, getFormComponent, getDefaultCheckItems, serializeExtra, parseExtra } from '@/composables/useTaskKinds'
+import { getTaskKinds, getFormComponent, getDefaultCheckItems, getDefaultTaskKind, serializeExtra, parseExtra } from '@/composables/useTaskKinds'
+import { compactScheduleLabel, getScheduleTypes } from '@/components/schedule/registry'
+import ScheduleDataFields from '@/components/schedule/ScheduleDataFields.vue'
 
 const { t } = useI18n()
 
@@ -64,16 +49,7 @@ const props = defineProps<{
   startExpanded?: boolean
 }>()
 
-const SCHEDULE_TYPES: { value: string; labelKey: I18nKey }[] = [
-  { value: 'daily', labelKey: 'schedule.daily' },
-  { value: 'once', labelKey: 'schedule.once' },
-  { value: 'weekly', labelKey: 'schedule.weekly' },
-  { value: 'monthly', labelKey: 'schedule.monthly' },
-  { value: 'interval', labelKey: 'schedule.interval' },
-]
-
-const _WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
-const MONTH_DAYS = Array.from({ length: 31 }, (_, i) => i + 1)
+const SCHEDULE_TYPES = getScheduleTypes()
 
 const allKinds = computed(() => getTaskKinds())
 const showModal = ref(props.startExpanded ?? false)
@@ -82,7 +58,7 @@ const openingModal = ref(false)
 // ── Working draft (snapshot taken on modal open, written back on confirm) ──
 
 const draft = reactive<SubTaskData>({
-  task: { name: '', kind: 'simple', schedule_type: 'daily', schedule_data: { time: '09:00' } },
+  task: { name: '', kind: getDefaultTaskKind(), schedule_type: 'daily', schedule_data: { time: '09:00' } },
 })
 const draftExtra = ref<any[]>([])
 
@@ -97,7 +73,7 @@ async function openModal() {
     draft.task.schedule_data = {}
   }
   // Load draft extra
-  const kind = draft.task.kind || 'simple'
+  const kind = draft.task.kind || getDefaultTaskKind()
   if (snap.extra !== undefined) {
     draftExtra.value = cloneDeep(parseExtra(kind, snap.extra))
   } else {
@@ -120,7 +96,7 @@ watch(() => draft.task.kind, (kind, prevKind) => {
 // Commit draft back to model
 function confirm() {
   model.value.task = cloneDeep(draft.task)
-  model.value.extra = serializeExtra(draft.task.kind || 'simple', draftExtra.value)
+  model.value.extra = serializeExtra(draft.task.kind || getDefaultTaskKind(), draftExtra.value)
   showModal.value = false
 }
 
@@ -141,21 +117,7 @@ const kindLabel = computed(() => {
   return k ? t(k.labelKey) : model.value.task?.kind || ''
 })
 
-function ensureScheduleData(task: SubTaskModel) {
-  if (!task.schedule_data || typeof task.schedule_data !== 'object') {
-    task.schedule_data = {}
-  }
-}
 
-function toggleDay(task: SubTaskModel, d: number) {
-  ensureScheduleData(task)
-  if (!Array.isArray(task.schedule_data.days)) {
-    task.schedule_data.days = []
-  }
-  const idx = task.schedule_data.days.indexOf(d)
-  if (idx >= 0) task.schedule_data.days.splice(idx, 1)
-  else task.schedule_data.days.push(d)
-}
 
 const task = computed(() => model.value.task)
 
@@ -218,41 +180,8 @@ defineExpose({ scheduleSummary, subTaskOneLiner })
               <input v-model="draft.task.schedule_data.time" type="time" class="input text-xs flex-1" />
             </div>
 
-            <!-- Once: date -->
-            <div v-if="draft.task.schedule_type === 'once'" class="flex items-center gap-2">
-              <label class="text-xs text-gray-400 w-12 flex-shrink-0">{{ t('taskForm.date') }}</label>
-              <input v-model="draft.task.schedule_data.date" type="date" class="input text-xs flex-1" />
-            </div>
-
-            <!-- Weekly: day picker -->
-            <div v-if="draft.task.schedule_type === 'weekly'" class="flex items-start gap-2">
-              <label class="text-xs text-gray-400 w-12 flex-shrink-0 pt-0.5">{{ t('taskForm.days') }}</label>
-              <div class="flex flex-wrap gap-1">
-                <button v-for="(name, di) in _WEEKDAYS" :key="di"
-                  class="text-xs w-7 h-7 rounded border transition-colors flex items-center justify-center"
-                  :class="(draft.task.schedule_data.days || []).includes(di + 1) ? 'bg-primary text-white border-primary' : 'border-gray-200 dark:border-gray-600 dark:text-gray-400'"
-                  @click="toggleDay(draft.task, di + 1)">{{ name }}</button>
-              </div>
-            </div>
-
-            <!-- Monthly: day picker -->
-            <div v-if="draft.task.schedule_type === 'monthly'" class="flex items-start gap-2">
-              <label class="text-xs text-gray-400 w-12 flex-shrink-0 pt-0.5">{{ t('taskForm.days') }}</label>
-              <div class="flex flex-wrap gap-0.5">
-                <button v-for="d in MONTH_DAYS" :key="d"
-                  class="text-xs w-6 h-6 rounded border transition-colors flex items-center justify-center"
-                  :class="(draft.task.schedule_data.days || []).includes(d) ? 'bg-primary text-white border-primary' : 'border-gray-200 dark:border-gray-600 dark:text-gray-400'"
-                  @click="toggleDay(draft.task, d)">{{ d }}</button>
-              </div>
-            </div>
-
-            <!-- Interval -->
-            <div v-if="draft.task.schedule_type === 'interval'" class="flex items-center gap-2">
-              <label class="text-xs text-gray-400 w-12 flex-shrink-0">{{ t('taskForm.intervalDays') }}</label>
-              <input type="number" :model-value="draft.task.schedule_data.days?.[0] || 1"
-                @input="ensureScheduleData(draft.task); draft.task.schedule_data.days = [parseInt(($event.target as HTMLInputElement).value) || 1]"
-                class="input text-xs w-20" min="1" />
-            </div>
+            <!-- Schedule-specific fields -->
+            <ScheduleDataFields v-model="draft.task.schedule_data" :type="draft.task.schedule_type" />
 
             <!-- Group -->
             <div class="flex items-center gap-2">

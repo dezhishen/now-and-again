@@ -45,7 +45,7 @@ Root(chain) todo 完成
 
 ### OwnerKind
 
-- 链根任务：`SaveExtra` 将 `root.OwnerKind` 更新为 `"chain"`（DB 默认 `"simple"`）
+- 链根任务：`SaveExtra` 将 `root.OwnerKind` 更新为 `"chain"`（DB 默认空字符串，视为未指定）
 - 每步子任务：`Kind = step.Kind`（真实类型），`OwnerKind = "chain"`
 - 步骤内的嵌套子任务（如 inspection 分支）：由对应 handler 设置 `OwnerKind = "inspection"`
 

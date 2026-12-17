@@ -9,7 +9,7 @@ import (
 	"database/sql"
 
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
-	"github.com/dezhishen/now-and-again/backend/pkg/scheduler"
+	"github.com/dezhishen/now-and-again/backend/internal/requestctx"
 	"github.com/dezhishen/now-and-again/backend/pkg/taskkind"
 	"github.com/dezhishen/now-and-again/backend/pkg/types"
 )
@@ -18,7 +18,7 @@ type TodoService struct {
 	*taskOrchestrator
 }
 
-func NewTodoService(repo *repository.TaskRepo, familyRepo *repository.FamilyRepo) *TodoService {
+func NewTodoService(repo repository.TaskRepository, familyRepo familyStore) *TodoService {
 	return &TodoService{taskOrchestrator: newTaskOrchestrator(repo, familyRepo)}
 }
 
@@ -39,7 +39,7 @@ func (s *TodoService) ListTodos(ctx context.Context, familyID uuid.UUID, groupID
 	}
 
 	// No group filter: query ungrouped todos + todos in groups the user joined.
-	userID, _ := ctx.Value("user_id").(string)
+	userID := requestctx.UserID(ctx)
 	userGroupIDs := []string{}
 	if s.familyRepo != nil {
 		ids, err := s.familyRepo.ListUserGroupIDs(userID, familyID.String())
@@ -63,12 +63,18 @@ func (s *TodoService) GetTodo(ctx context.Context, todoID uuid.UUID) (*types.Tod
 	if err != nil {
 		return nil, err
 	}
+	if err := requireActiveFamily(ctx, t.FamilyID); err != nil {
+		return nil, err
+	}
 	return todoModelToType(t), nil
 }
 
 func (s *TodoService) GetTodoWithExtra(ctx context.Context, todoID uuid.UUID) (*types.TodoWithExtra, error) {
 	t, err := s.repo.FindTodoFull(todoID.String())
 	if err != nil {
+		return nil, err
+	}
+	if err := requireActiveFamily(ctx, t.FamilyID); err != nil {
 		return nil, err
 	}
 	result := &types.TodoWithExtra{Todo: todoModelToType(t)}
@@ -79,17 +85,20 @@ func (s *TodoService) GetTodoWithExtra(ctx context.Context, todoID uuid.UUID) (*
 }
 
 func (s *TodoService) CompleteTodo(ctx context.Context, todoID uuid.UUID, req *types.CompleteTodoRequest) (*types.Todo, error) {
-	userID := ctx.Value("user_id").(string)
 	todo, err := s.repo.FindTodoFull(todoID.String())
 	if err != nil {
 		return nil, err
 	}
+	if err := requireActiveFamily(ctx, todo.FamilyID); err != nil {
+		return nil, err
+	}
+	userID := requestctx.UserID(ctx)
 	todoFields := req.Todo
 	status := todoFields.Status
 
 	// Wrap status update + active_todo_id cleanup in a transaction
 	var updated bool
-	err = s.repo.Tx(func(tx *repository.TaskRepo) error {
+	err = s.uow.WithinTx(func(tx repository.TaskStore) error {
 		u, err := tx.CompleteTodo(todoID.String(), userID, status, todoFields.Remark)
 		if err != nil {
 			return err
@@ -134,7 +143,7 @@ func (s *TodoService) CompleteTodo(ctx context.Context, todoID uuid.UUID, req *t
 
 		// Notify scheduler: handler decides if this is a terminal event
 		// (one-shot handlers unschedule, recurring handlers ignore).
-		scheduler.MarkCompleted(todo.TaskID)
+		s.taskScheduler().MarkCompleted(todo.TaskID)
 	}
 
 	t, err := s.repo.FindTodoByID(todoID.String())

@@ -99,6 +99,7 @@ ghcr.io/dezhishen/now-and-again:v1
 |------|--------|------|
 | `NA_DATA_DIR` | `/data` | 数据目录 |
 | `GIN_MODE` | `release` | 运行模式 |
+| `NA_HOST` | 空 | HTTP 监听地址；空=所有网卡 |
 | `NA_PORT` | `8080` | HTTP 端口 |
 | `NA_ADMIN_DEFAULT_PASSWORD` | — | 首次启动管理员密码 |
 | `NA_JWT_SECRET` | 自动生成 | JWT 签名密钥 |

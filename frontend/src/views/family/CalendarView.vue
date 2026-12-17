@@ -4,9 +4,11 @@ import { useRoute } from 'vue-router'
 import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api/client'
+import { getDeviceTimezone } from '@/composables/timezone'
+import { getTaskKinds, getTaskKindColor } from '@/composables/useTaskKinds'
 import LoadingSpinner from '@/components/LoadingSpinner.vue'
 
-const { t } = useI18n()
+const { t, td } = useI18n()
 const route = useRoute()
 const auth = useAuthStore()
 // In embed mode (calendar-embed), family ID comes from URL param.
@@ -56,32 +58,25 @@ const isToday = (dateStr: string) => {
 }
 
 // ── Event style helpers ──────────────────────────────────────────
-const kindColor = (kind: string) => {
-  const map: Record<string, string> = {
-    simple: 'bg-blue-500',
-    inspection: 'bg-amber-500',
-    chain: 'bg-purple-500',
-  }
-  return map[kind] || 'bg-gray-500'
-}
-
-// Convert a UTC time string (HH:MM) to local time for display.
-// Backend stores all times in UTC; frontend converts to viewer's timezone.
-function utcTimeToLocal(timeStr: string): string {
-  if (!timeStr) return ''
-  const [h, m] = timeStr.split(':').map(Number)
-  if (isNaN(h) || isNaN(m)) return timeStr
-  // Use a fixed date to avoid DST edge cases — only timezone offset matters
-  const utc = new Date(Date.UTC(2000, 0, 1, h, m))
-  return utc.getHours().toString().padStart(2, '0') + ':' +
-         utc.getMinutes().toString().padStart(2, '0')
-}
+const kindColor = (kind: string) => getTaskKindColor(kind)
+const calendarLegend = computed(() =>
+  getTaskKinds()
+    .filter(k => k.calendarColorClass)
+    .map(k => ({
+      kind: k.kind,
+      colorClass: k.calendarColorClass!,
+      label: td(k.labelKey),
+    }))
+)
 
 // ── Data loading ─────────────────────────────────────────────────
 const BASE_URL = '/api'
 
 async function fetchApi<T>(path: string): Promise<T> {
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    'X-Timezone': getDeviceTimezone(),
+  }
   if (apiKey.value) {
     headers['X-API-Key'] = apiKey.value
   } else {
@@ -280,7 +275,7 @@ onBeforeUnmount(() => {
               isToday(day.date) ? 'bg-primary text-white font-bold' : 'text-gray-500 dark:text-gray-400',
               !day.isCurrentMonth ? 'opacity-40' : '',
             ]"
-          >{{ new Date(day.date).getDate() }}</div>
+          >{{ Number(day.date.slice(8, 10)) }}</div>
 
           <!-- Events -->
           <div class="space-y-0.5">
@@ -288,9 +283,9 @@ onBeforeUnmount(() => {
               v-for="evt in day.events.slice(0, 3)" :key="evt.task_id"
               class="text-xs px-1 py-0.5 rounded truncate cursor-default"
               :class="kindColor(evt.kind)"
-              :title="`${evt.name} (${utcTimeToLocal(evt.time)})${evt.group_name ? ' - ' + evt.group_name : ''}`"
+              :title="`${evt.name} (${evt.time})${evt.group_name ? ' - ' + evt.group_name : ''}`"
             >
-              <span class="text-white/90">{{ utcTimeToLocal(evt.time) }}</span>
+              <span class="text-white/90">{{ evt.time }}</span>
               <span class="text-white ml-1">{{ evt.name }}</span>
             </div>
             <div
@@ -304,11 +299,8 @@ onBeforeUnmount(() => {
 
     <!-- Legend -->
     <div class="flex items-center gap-4 text-xs text-gray-500 dark:text-gray-400">
-      <span class="flex items-center gap-1">
-        <span class="w-3 h-3 rounded bg-blue-500"></span> 简单任务
-      </span>
-      <span class="flex items-center gap-1">
-        <span class="w-3 h-3 rounded bg-amber-500"></span> 巡检任务
+      <span v-for="k in calendarLegend" :key="k.kind" class="flex items-center gap-1">
+        <span class="w-3 h-3 rounded" :class="k.colorClass"></span> {{ k.label }}
       </span>
     </div>
   </div>

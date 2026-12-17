@@ -20,6 +20,12 @@ type TemplateStorage interface {
 	// The returned subscriptions are scoped to the storage instance (system or family).
 	ListSubscriptions(providerCode string) ([]SubscriptionInfo, error)
 
+	// Tx runs fn inside a single database transaction. All writes made through
+	// the TemplateStorage passed to fn are committed only when fn returns nil;
+	// otherwise they are rolled back. The transactional storage preserves the
+	// scope (system or family) of the receiver.
+	Tx(fn func(tx TemplateStorage) error) error
+
 	DB() *gorm.DB
 }
 
@@ -29,6 +35,13 @@ type SubscriptionInfo struct {
 	Name                 string
 	AutoRefresh          bool
 	RefreshIntervalHours int
+}
+
+// FamilyRefreshPolicy is an optional provider capability: providers that do not
+// support family-scoped refreshes (e.g. system builtin provider) implement it
+// with AllowFamilyRefresh() == false.
+type FamilyRefreshPolicy interface {
+	AllowFamilyRefresh() bool
 }
 
 // Provider is the unified interface every task-template source must implement.
@@ -49,10 +62,15 @@ type Provider interface {
 	// via the supplied TemplateStorage.  Built-in providers read embedded
 	// YAML; HTTP providers fetch remote URLs; both produce the same YAML
 	// format and call the same storage methods.
+	//
+	// Sync is atomic: all sources must be fetched and parsed successfully
+	// before any write is applied, and all writes (upserts + stale cleanup)
+	// are executed inside one storage.Tx transaction.
 	Sync(ctx context.Context, storage TemplateStorage) error
 
 	// SyncOne fetches templates from a single subscription URL and upserts them.
-	// Used when the user manually refreshes one subscription record.
+	// Used when the user manually refreshes one subscription record. All upserts
+	// run inside one storage.Tx transaction and are rolled back on any failure.
 	SyncOne(ctx context.Context, storage TemplateStorage, subscriptionURL string) error
 
 	// LastSyncAt returns the timestamp of the last successful sync.

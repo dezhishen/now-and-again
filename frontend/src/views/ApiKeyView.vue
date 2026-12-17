@@ -7,6 +7,7 @@ import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import { copyWithToast } from '@/composables/useClipboard'
+import { getScopeGroupAction, getScopeGroups } from '@/composables/useScopeGroups'
 import type { ApiKey } from '@/types'
 
 const { t } = useI18n()
@@ -54,6 +55,8 @@ for (const g of SCOPE_OPTIONS) {
   }
 }
 
+const scopeGroups = getScopeGroups()
+
 onMounted(async () => { loading.value = true; await load(); loading.value = false })
 
 async function load() {
@@ -62,34 +65,9 @@ async function load() {
 
 function toggleScope(scope: string) {
   const current = newScopes.value ? newScopes.value.split(',').map(s => s.trim()).filter(Boolean) : []
-  // Group shortcuts expand to individual scopes
-  if (scope === 'read') {
-    const readSet = ['family:read','floorplan:read','task:read','ics:read','user:read']
-    if (readSet.every(s => current.includes(s))) {
-      newScopes.value = current.filter(s => !readSet.includes(s)).join(', ')
-    } else {
-      const merged = [...new Set([...current, ...readSet])]
-      newScopes.value = merged.join(', ')
-    }
-    return
-  }
-  if (scope === 'write') {
-    const writeSet = ['family:read','family:write','floorplan:read','floorplan:write','task:read','task:write','ics:read','user:read']
-    if (writeSet.every(s => current.includes(s))) {
-      newScopes.value = current.filter(s => !writeSet.includes(s)).join(', ')
-    } else {
-      const merged = [...new Set([...current, ...writeSet])]
-      newScopes.value = merged.join(', ')
-    }
-    return
-  }
-  if (scope === 'admin') {
-    const adminSet = SCOPE_OPTIONS.flatMap(g => g.items.map(i => i.value))
-    if (adminSet.every(s => current.includes(s))) {
-      newScopes.value = ''
-    } else {
-      newScopes.value = adminSet.join(', ')
-    }
+  const groupAction = getScopeGroupAction(scope)
+  if (groupAction) {
+    newScopes.value = groupAction.Apply(current).join(', ')
     return
   }
   const idx = current.indexOf(scope)
@@ -156,11 +134,11 @@ async function copyKey() {
         <p class="text-xs text-gray-400 mb-2">{{ t('apiKey.scopeLabel') }}</p>
         <!-- Quick shortcuts -->
         <div class="flex flex-wrap gap-1.5 mb-3">
-          <button v-for="grp in ['read','write','admin']" :key="grp"
+          <button v-for="grp in scopeGroups" :key="grp.Id()"
             class="text-xs px-2.5 py-1 rounded border font-medium transition-colors"
-            :class="newScopes.includes(grp === 'admin' ? 'admin:write' : grp === 'write' ? 'family:write' : 'family:read') ? 'bg-primary text-white border-primary' : 'border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-primary'"
-            @click="toggleScope(grp)"
-          >{{ grp === 'read' ? '📖 ' + t('apiKey.readonly') : grp === 'write' ? '✏️ ' + t('apiKey.readwrite') : '🔧 ' + t('apiKey.admin') }}</button>
+            :class="newScopes.includes(grp.IndicatorScope()) ? 'bg-primary text-white border-primary' : 'border-gray-200 dark:border-gray-600 text-gray-500 dark:text-gray-400 hover:border-primary'"
+            @click="toggleScope(grp.Id())"
+          >{{ grp.Icon() + ' ' + t(grp.LabelKey()) }}</button>
         </div>
         <!-- Grouped scopes -->
         <div v-for="g in SCOPE_OPTIONS" :key="g.groupKey" class="mb-2">

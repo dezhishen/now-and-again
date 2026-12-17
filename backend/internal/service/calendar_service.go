@@ -2,10 +2,12 @@ package service
 
 import (
 	"context"
-	"encoding/json"
+	"sort"
 	"time"
 
-	"github.com/dezhishen/now-and-again/backend/internal/repository"
+	"github.com/dezhishen/now-and-again/backend/internal/requestctx"
+	"github.com/dezhishen/now-and-again/backend/pkg/schedule"
+	"github.com/dezhishen/now-and-again/backend/pkg/timeutil"
 )
 
 // ─── Calendar types ───────────────────────────────────────────────
@@ -29,26 +31,45 @@ type CalendarEvent struct {
 // ─── CalendarService ──────────────────────────────────────────────
 
 type CalendarService struct {
-	repo *repository.TaskRepo
+	repo       taskLister
+	familyRepo familyLookup
 }
 
-func NewCalendarService(repo *repository.TaskRepo) *CalendarService {
-	return &CalendarService{repo: repo}
+func NewCalendarService(repo taskLister, familyRepo familyLookup) *CalendarService {
+	return &CalendarService{repo: repo, familyRepo: familyRepo}
 }
 
+// resolveViewTimezone returns the calendar view timezone:
+// request X-Timezone -> family timezone -> UTC.
+func (s *CalendarService) resolveViewTimezone(ctx context.Context, familyID string) string {
+	if tz := requestctx.RequestTimezone(ctx); timeutil.ValidateTimezone(tz) == nil {
+		return tz
+	}
+	if s.familyRepo != nil && familyID != "" {
+		if f, err := s.familyRepo.FindFamilyByID(familyID); err == nil && f != nil && timeutil.ValidateTimezone(f.Timezone) == nil {
+			return f.Timezone
+		}
+	}
+	return "UTC"
+}
+
+// GetCalendar returns the 42-day grid for the requested month, with events
+// resolved in each task's own timezone and placed on the viewer's local dates.
 func (s *CalendarService) GetCalendar(ctx context.Context, year, month int, groupID string) (any, error) {
-	familyID, _ := ctx.Value("family_id").(string)
-
+	familyID := requestctx.FamilyID(ctx)
 	tasks, err := s.repo.ListTasksByFamily(familyID)
 	if err != nil {
 		return nil, err
 	}
 
-	loc := time.UTC
-	firstDay := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, loc)
-	lastDay := firstDay.AddDate(0, 1, -1)
+	viewTZ := s.resolveViewTimezone(ctx, familyID)
+	viewLoc := timeutil.LoadLocation(viewTZ)
 
-	dayEvents := make(map[int][]CalendarEvent)
+	firstDay := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, viewLoc)
+	nextMonth := firstDay.AddDate(0, 1, 0)
+	rangeStart, rangeEnd := firstDay.UTC(), nextMonth.UTC()
+
+	dayEvents := make(map[string][]CalendarEvent)
 
 	for _, task := range tasks {
 		if !task.Enabled {
@@ -58,18 +79,57 @@ func (s *CalendarService) GetCalendar(ctx context.Context, year, month int, grou
 			continue
 		}
 
-		eventTime := parseEventTime(task.ScheduleData)
-		days := expandSchedule(task.ScheduleType, task.ScheduleData, task.CreatedAt, year, month)
-		for _, d := range days {
-			dayEvents[d] = append(dayEvents[d], CalendarEvent{
+		taskTZ := task.Timezone
+		if timeutil.ValidateTimezone(taskTZ) != nil {
+			taskTZ = viewTZ
+		}
+		var occurrences []time.Time
+		if schedule.IsOneShot(task.ScheduleType) {
+			if task.ScheduledAt != nil {
+				at := task.ScheduledAt.UTC()
+				if !at.Before(rangeStart) && at.Before(rangeEnd) {
+					occurrences = append(occurrences, at)
+				}
+			} else if at, err := schedule.ParseOnce(task.ScheduleData, taskTZ); err == nil {
+				at = at.UTC()
+				if !at.Before(rangeStart) && at.Before(rangeEnd) {
+					occurrences = append(occurrences, at)
+				}
+			}
+		} else {
+			if occs, err := schedule.OccurrencesBetween(task.ScheduleType, task.ScheduleData, taskTZ, rangeStart, rangeEnd); err == nil {
+				occurrences = occs
+			}
+		}
+
+		for _, instant := range occurrences {
+			localView := instant.In(viewLoc)
+			// Occurrences are bounded by the view-month absolute range, so the
+			// local view date always belongs to the requested month.
+			if localView.Year() != year || int(localView.Month()) != month {
+				continue
+			}
+			key := localView.Format("2006-01-02")
+			dayEvents[key] = append(dayEvents[key], CalendarEvent{
 				TaskID:       task.ID,
 				Name:         task.Name,
 				Kind:         task.Kind,
-				Time:         eventTime,
+				Time:         localView.Format("15:04"),
 				ScheduleType: task.ScheduleType,
 				GroupName:    task.Group.Name,
 			})
 		}
+	}
+
+	for key := range dayEvents {
+		events := dayEvents[key]
+		sort.SliceStable(events, func(i, j int) bool {
+			if events[i].Time != events[j].Time {
+				return events[i].Time < events[j].Time
+			}
+			return events[i].Name < events[j].Name
+		})
+		dayEvents[key] = events
 	}
 
 	var result []CalendarDay
@@ -78,8 +138,7 @@ func (s *CalendarService) GetCalendar(ctx context.Context, year, month int, grou
 	prevMonth := firstDay.AddDate(0, 0, -1)
 	prevLast := prevMonth.Day()
 	for i := startWeekday - 1; i >= 0; i-- {
-		d := prevLast - i
-		date := time.Date(year, time.Month(month)-1, d, 0, 0, 0, 0, loc)
+		date := time.Date(year, time.Month(month)-1, prevLast-i, 0, 0, 0, 0, viewLoc)
 		result = append(result, CalendarDay{
 			Date:           date.Format("2006-01-02"),
 			Weekday:        int(date.Weekday()),
@@ -88,9 +147,10 @@ func (s *CalendarService) GetCalendar(ctx context.Context, year, month int, grou
 		})
 	}
 
+	lastDay := firstDay.AddDate(0, 1, -1)
 	for d := 1; d <= lastDay.Day(); d++ {
-		date := time.Date(year, time.Month(month), d, 0, 0, 0, 0, loc)
-		events := dayEvents[d]
+		date := time.Date(year, time.Month(month), d, 0, 0, 0, 0, viewLoc)
+		events := dayEvents[date.Format("2006-01-02")]
 		if events == nil {
 			events = []CalendarEvent{}
 		}
@@ -104,7 +164,7 @@ func (s *CalendarService) GetCalendar(ctx context.Context, year, month int, grou
 
 	remaining := 42 - len(result)
 	for d := 1; d <= remaining; d++ {
-		date := time.Date(year, time.Month(month)+1, d, 0, 0, 0, 0, loc)
+		date := time.Date(year, time.Month(month)+1, d, 0, 0, 0, 0, viewLoc)
 		result = append(result, CalendarDay{
 			Date:           date.Format("2006-01-02"),
 			Weekday:        int(date.Weekday()),
@@ -114,128 +174,4 @@ func (s *CalendarService) GetCalendar(ctx context.Context, year, month int, grou
 	}
 
 	return result, nil
-}
-
-// ─── Helpers ──────────────────────────────────────────────────────
-
-func parseEventTime(scheduleData string) string {
-	var data map[string]any
-	json.Unmarshal([]byte(scheduleData), &data)
-	if t, ok := data["time"].(string); ok && t != "" {
-		return t
-	}
-	return "09:00"
-}
-
-func expandSchedule(scheduleType, scheduleData string, createdAt time.Time, year, month int) []int {
-	var data map[string]any
-	json.Unmarshal([]byte(scheduleData), &data)
-
-	switch scheduleType {
-	case "daily":
-		return allDays(month, year)
-	case "weekly":
-		return weeklyDays(data, createdAt, year, month)
-	case "monthly":
-		return monthlyDays(data, year, month)
-	case "interval":
-		return intervalDays(data, createdAt, year, month)
-	case "once":
-		return onceDay(data, year, month)
-	default:
-		return nil
-	}
-}
-
-func allDays(month, year int) []int {
-	lastDay := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 1, -1).Day()
-	days := make([]int, lastDay)
-	for i := range days {
-		days[i] = i + 1
-	}
-	return days
-}
-
-func weeklyDays(data map[string]any, createdAt time.Time, year, month int) []int {
-	raw, _ := data["days"].([]any)
-	weekdays := make(map[int]bool)
-	for _, v := range raw {
-		if n, ok := v.(float64); ok {
-			wd := int(n)
-			if wd == 7 {
-				wd = 0
-			}
-			weekdays[wd] = true
-		}
-	}
-	if len(weekdays) == 0 {
-		weekdays[int(createdAt.Weekday())] = true
-	}
-
-	var days []int
-	first := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
-	last := first.AddDate(0, 1, -1)
-	for d := first; !d.After(last); d = d.AddDate(0, 0, 1) {
-		if weekdays[int(d.Weekday())] {
-			days = append(days, d.Day())
-		}
-	}
-	return days
-}
-
-func monthlyDays(data map[string]any, year, month int) []int {
-	raw, _ := data["days"].([]any)
-	daySet := make(map[int]bool)
-	for _, v := range raw {
-		if n, ok := v.(float64); ok {
-			daySet[int(n)] = true
-		}
-	}
-	if len(daySet) == 0 {
-		daySet[1] = true
-	}
-
-	lastDay := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC).AddDate(0, 1, -1).Day()
-	var days []int
-	for d := 1; d <= lastDay; d++ {
-		if daySet[d] {
-			days = append(days, d)
-		}
-	}
-	return days
-}
-
-func intervalDays(data map[string]any, createdAt time.Time, year, month int) []int {
-	interval := 1
-	if d, ok := data["days"].(float64); ok && int(d) > 0 {
-		interval = int(d)
-	}
-
-	first := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
-	last := first.AddDate(0, 1, -1)
-
-	var days []int
-	current := createdAt
-	for !current.After(last) {
-		if !current.Before(first) {
-			days = append(days, current.Day())
-		}
-		current = current.AddDate(0, 0, interval)
-	}
-	return days
-}
-
-func onceDay(data map[string]any, year, month int) []int {
-	ds, _ := data["date"].(string)
-	if ds == "" {
-		return nil
-	}
-	t, err := time.ParseInLocation("2006-01-02", ds, time.UTC)
-	if err != nil {
-		return nil
-	}
-	if t.Year() == year && int(t.Month()) == month {
-		return []int{t.Day()}
-	}
-	return nil
 }

@@ -5,6 +5,7 @@ import { useToast } from '@/composables/useToast'
 import { useLoading } from '@/composables/useLoading'
 import { useConfirm } from '@/composables/useConfirm'
 import { useErrorHandler } from '@/composables/useErrorHandler'
+import { syncStatusBadgeClass } from '@/composables/useSyncStatuses'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import {
   listProviders, refreshSystemProvider,
@@ -137,9 +138,7 @@ onMounted(() => { loadData() })
           <div class="flex items-center gap-3">
             <span class="text-sm font-medium text-gray-700 dark:text-gray-200">{{ prov.name }}</span>
             <span class="text-xs px-2 py-0.5 rounded-full"
-              :class="prov.sync_status === 'idle' ? 'bg-green-100 text-green-700 dark:bg-green-900 dark:text-green-300'
-                : prov.sync_status === 'syncing' ? 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900 dark:text-yellow-300'
-                : 'bg-red-100 text-red-700 dark:bg-red-900 dark:text-red-300'"
+              :class="syncStatusBadgeClass(prov.sync_status)"
             >
               {{ prov.sync_status }}
             </span>

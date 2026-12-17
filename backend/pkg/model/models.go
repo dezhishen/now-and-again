@@ -207,25 +207,28 @@ func (LocationModel) TableName() string { return "locations" }
 
 type TaskModel struct {
 	BaseModel
-	FamilyID       string           `gorm:"index:idx_root_family,priority:2;index;type:char(36);not null"`
-	GroupID        sql.NullString   `gorm:"index;type:char(36)"`
-	Group          FamilyGroupModel `gorm:"foreignKey:GroupID"`
-	LocationID     sql.NullString   `gorm:"index;type:char(36)"`
-	ParentTaskID   sql.NullString   `gorm:"index:idx_parent_root,priority:1;type:char(36)"`
-	RootTaskID     string           `gorm:"index;type:char(36);not null;default:''"` // root ancestor of the task tree, for log aggregation
-	IsRoot         bool             `gorm:"not null;default:false;index:idx_root_family,priority:1;index:idx_parent_root,priority:2"`
-	Name           string           `gorm:"size:128;not null"`
-	ScheduleType   string           `gorm:"size:32;not null"`   // once/daily/weekly/monthly/interval
-	ScheduleData   string           `gorm:"type:text;not null"` // JSON config
-	Enabled        bool             `gorm:"not null;default:true;index:idx_enabled_archived,priority:1"`
-	Kind           string           `gorm:"size:16;not null;default:simple"` // simple | inspection (future: chain)
-	OwnerKind      string           `gorm:"size:16;not null;default:simple"` // which handler kind currently owns task orchestration
-	Duration       string           `gorm:"size:16;not null;default:''"`     // task completion duration, e.g. "2h", "30m"
-	DisplaySummary sql.NullString   `gorm:"size:256"`                        // plugin-populated display text for list view
-	Archived       bool             `gorm:"not null;default:false;index:idx_enabled_archived,priority:2"`
-	LastTodoAt     *time.Time
-	ActiveTodoID   *string `gorm:"type:char(36)"` // current active (pending) todo ID, nil means none
-	CreatedBy      string  `gorm:"type:char(36);not null"`
+	FamilyID             string           `gorm:"index:idx_root_family,priority:2;index;type:char(36);not null"`
+	GroupID              sql.NullString   `gorm:"index;type:char(36)"`
+	Group                FamilyGroupModel `gorm:"foreignKey:GroupID"`
+	LocationID           sql.NullString   `gorm:"index;type:char(36)"`
+	ParentTaskID         sql.NullString   `gorm:"index:idx_parent_root,priority:1;type:char(36)"`
+	RootTaskID           string           `gorm:"index;type:char(36);not null;default:''"` // root ancestor of the task tree, for log aggregation
+	IsRoot               bool             `gorm:"not null;default:false;index:idx_root_family,priority:1;index:idx_parent_root,priority:2"`
+	Name                 string           `gorm:"size:128;not null"`
+	ScheduleType         string           `gorm:"size:32;not null"`            // once/daily/weekly/monthly/yearly/interval
+	ScheduleData         string           `gorm:"type:text;not null"`          // wall-clock JSON config (interpreted in Timezone)
+	Timezone             string           `gorm:"size:64;not null;default:''"` // concrete IANA timezone of this task
+	ScheduledAt          *time.Time       `gorm:"index"`                       // resolved UTC instant for once tasks
+	Enabled              bool             `gorm:"not null;default:true;index:idx_enabled_archived,priority:1"`
+	Kind                 string           `gorm:"size:16;not null;default:''"`   // plugin-defined task kind
+	OwnerKind            string           `gorm:"size:16;not null;default:''"`   // which handler kind currently owns task orchestration
+	Duration             string           `gorm:"size:16;not null;default:''"`   // task completion duration, e.g. "2h", "30m"
+	PreviousTodoStrategy string           `gorm:"size:32;not null;default:keep"` // strategy for handling previous pending todo when next trigger fires
+	DisplaySummary       sql.NullString   `gorm:"size:256"`                      // plugin-populated display text for list view
+	Archived             bool             `gorm:"not null;default:false;index:idx_enabled_archived,priority:2"`
+	LastTodoAt           *time.Time
+	ActiveTodoID         *string `gorm:"type:char(36)"` // current active (pending) todo ID, nil means none
+	CreatedBy            string  `gorm:"type:char(36);not null"`
 }
 
 func (TaskModel) TableName() string { return "tasks" }
@@ -305,7 +308,7 @@ type TaskTemplateModel struct {
 	TemplateCode string  `gorm:"index:idx_provider_template,priority:2;size:64;not null"`
 	Name         string  `gorm:"size:128;not null"`
 	Description  string  `gorm:"size:512"`
-	Kind         string  `gorm:"size:16;not null;default:simple"` // task kind selector
+	Kind         string  `gorm:"size:16;not null;default:''"` // task kind selector
 	Icon         string  `gorm:"size:32"`
 	SortOrder    int     `gorm:"not null;default:0"`
 	Enabled      bool    `gorm:"not null;default:true"`

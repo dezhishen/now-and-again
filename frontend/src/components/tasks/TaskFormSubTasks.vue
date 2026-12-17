@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { useI18n } from '@/i18n'
-import type { I18nKey } from '@/i18n'
 import type { FamilyGroup } from '@/types'
+import { compactScheduleLabel, getScheduleTypes } from '@/components/schedule/registry'
+import ScheduleDataFields from '@/components/schedule/ScheduleDataFields.vue'
 
 // ── Subtask definition (inline, not persisted until parent task is saved) ──
 export interface SubTaskDef {
@@ -36,16 +37,7 @@ function nextKey(): string {
   return 'st_' + (++_keyCounter) + '_' + Date.now()
 }
 
-const SCHEDULE_TYPES: { value: string; labelKey: I18nKey }[] = [
-  { value: 'daily', labelKey: 'schedule.daily' },
-  { value: 'once', labelKey: 'schedule.once' },
-  { value: 'weekly', labelKey: 'schedule.weekly' },
-  { value: 'monthly', labelKey: 'schedule.monthly' },
-  { value: 'interval', labelKey: 'schedule.interval' },
-]
-
-const WEEKDAYS = ['一', '二', '三', '四', '五', '六', '日']
-const MONTH_DAYS = Array.from({ length: 31 }, (_, i) => i + 1)
+const SCHEDULE_TYPES = getScheduleTypes()
 
 // ── Expanded state: which subtask row is expanded to show full schedule editor ──
 const expandedKey = ref<string | null>(null)
@@ -71,40 +63,10 @@ function removeSubTask(index: number) {
   subTasks.value.splice(index, 1)
 }
 
-function ensureScheduleData(st: SubTaskDef) {
-  if (!st.schedule_data || typeof st.schedule_data !== 'object') {
-    st.schedule_data = {}
-  }
-}
-
-function toggleDay(st: SubTaskDef, d: number) {
-  ensureScheduleData(st)
-  if (!Array.isArray(st.schedule_data.days)) {
-    st.schedule_data.days = []
-  }
-  const idx = st.schedule_data.days.indexOf(d)
-  if (idx >= 0) st.schedule_data.days.splice(idx, 1)
-  else st.schedule_data.days.push(d)
-}
-
 // ── Summary generation ──────────────────────────────────────────
 
 function scheduleLabel(st: SubTaskDef): string {
-  const d = st.schedule_data || {}
-  switch (st.schedule_type) {
-    case 'once': return `${d.date || '?'} ${d.time || ''}`.trim()
-    case 'daily': return `每天${d.time || ''}`
-    case 'weekly': {
-      const days = (d.days || []).map((n: number) => WEEKDAYS[n - 1] || n).join(',')
-      return `每周${days}${d.time || ''}`
-    }
-    case 'monthly': {
-      const days = (d.days || []).join(',')
-      return `每月${days}日${d.time || ''}`
-    }
-    case 'interval': return `每${d.days?.[0] || '?'}天${d.time || ''}`
-    default: return st.schedule_type
-  }
+  return compactScheduleLabel(st.schedule_type, st.schedule_data || {})
 }
 
 export function buildDisplaySummary(subTasks: SubTaskDef[]): string {
@@ -170,59 +132,7 @@ export function buildDisplaySummary(subTasks: SubTaskDef[]): string {
             />
           </div>
 
-          <!-- Once: date -->
-          <div v-if="st.schedule_type === 'once'" class="flex items-center gap-2">
-            <label class="text-xs text-gray-400 w-14 flex-shrink-0">{{ t('taskForm.date') }}</label>
-            <input
-              v-model="st.schedule_data.date"
-              type="date"
-              class="input text-xs flex-1"
-            />
-          </div>
-
-          <!-- Weekly: day picker -->
-          <div v-if="st.schedule_type === 'weekly'" class="flex items-start gap-2">
-            <label class="text-xs text-gray-400 w-14 flex-shrink-0 pt-0.5">{{ t('taskForm.days') }}</label>
-            <div class="flex flex-wrap gap-1">
-              <button
-                v-for="(name, di) in WEEKDAYS"
-                :key="di"
-                class="text-xs w-7 h-7 rounded border transition-colors flex items-center justify-center"
-                :class="(st.schedule_data.days || []).includes(di + 1)
-                  ? 'bg-primary text-white border-primary'
-                  : 'border-gray-200 dark:border-gray-600 dark:text-gray-400'"
-                @click="toggleDay(st, di + 1)"
-              >{{ name }}</button>
-            </div>
-          </div>
-
-          <!-- Monthly: day picker (1-31) -->
-          <div v-if="st.schedule_type === 'monthly'" class="flex items-start gap-2">
-            <label class="text-xs text-gray-400 w-14 flex-shrink-0 pt-0.5">{{ t('taskForm.days') }}</label>
-            <div class="flex flex-wrap gap-0.5">
-              <button
-                v-for="d in MONTH_DAYS"
-                :key="d"
-                class="text-xs w-6 h-6 rounded border transition-colors flex items-center justify-center"
-                :class="(st.schedule_data.days || []).includes(d)
-                  ? 'bg-primary text-white border-primary'
-                  : 'border-gray-200 dark:border-gray-600 dark:text-gray-400'"
-                @click="toggleDay(st, d)"
-              >{{ d }}</button>
-            </div>
-          </div>
-
-          <!-- Interval: number input -->
-          <div v-if="st.schedule_type === 'interval'" class="flex items-center gap-2">
-            <label class="text-xs text-gray-400 w-14 flex-shrink-0">{{ t('taskForm.intervalDays') }}</label>
-            <input
-              type="number"
-              :model-value="st.schedule_data.days?.[0] || 1"
-              @input="(e: any) => { ensureScheduleData(st); st.schedule_data.days = [parseInt(e.target.value) || 1] }"
-              class="input text-xs w-20"
-              min="1"
-            />
-          </div>
+          <ScheduleDataFields v-model="st.schedule_data" :type="st.schedule_type" />
 
           <!-- Group (optional) -->
           <div class="flex items-center gap-2">

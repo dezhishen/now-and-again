@@ -507,7 +507,15 @@ func (h *handler) saveCheckItems(taskStorage taskkind.TaskStorage, task *model.T
 	return nil
 }
 
-func parseSelections(extra any) ([]taskkind.Selection, error) {
+// selection represents one checked item in an inspection.
+type selection struct {
+	ItemID     string `json:"item_id"`
+	BranchID   string `json:"branch_id"`
+	ItemName   string `json:"item_name"`
+	BranchName string `json:"branch_name"`
+}
+
+func parseSelections(extra any) ([]selection, error) {
 	if extra == nil {
 		return nil, nil
 	}
@@ -516,7 +524,7 @@ func parseSelections(extra any) ([]taskkind.Selection, error) {
 		return nil, err
 	}
 	var wrapper struct {
-		Selections []taskkind.Selection `json:"selections"`
+		Selections []selection `json:"selections"`
 	}
 	if err := json.Unmarshal(data, &wrapper); err != nil {
 		return nil, err
