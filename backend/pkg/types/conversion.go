@@ -15,14 +15,13 @@ func TaskFromModel(m *model.TaskModel) *Task {
 	var data any
 	json.Unmarshal([]byte(m.ScheduleData), &data)
 	return &Task{
-		ID: m.ID, FamilyID: m.FamilyID, GroupID: m.GroupID.String,
+		ID: m.ID, FamilyID: m.FamilyID, RootTaskID: m.RootTaskID, GroupID: m.GroupID.String,
 		ParentTaskID: m.ParentTaskID.String, IsRoot: m.IsRoot,
 		LocationID: m.LocationID.String,
 		Name:       m.Name, ScheduleType: m.ScheduleType, ScheduleData: data,
 		Timezone: m.Timezone, ScheduledAt: m.ScheduledAt,
 		Duration:             m.Duration,
-		PreviousTodoStrategy: m.PreviousTodoStrategy,
-		Enabled:              m.Enabled, Kind: m.Kind, DisplaySummary: m.DisplaySummary.String,
+		PreviousTodoStrategy: m.PreviousTodoStrategy, Enabled: m.Enabled, Kind: m.Kind, DisplaySummary: m.DisplaySummary.String,
 		Archived:   m.Archived,
 		LastTodoAt: m.LastTodoAt,
 		CreatedBy:  m.CreatedBy, CreatedAt: m.CreatedAt, UpdatedAt: m.UpdatedAt,

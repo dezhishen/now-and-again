@@ -27,6 +27,7 @@ type RouteDeps struct {
 	Ics          *IcsHandlers
 	Calendar     *CalendarHandlers
 	Location     *LocationHandlers
+	Webhook      *WebhookHandlers
 	TaskTemplate *TaskTemplateHandlers
 }
 
@@ -36,6 +37,7 @@ func RegisterRoutes(d RouteDeps) {
 	imgHandler, settingsHandler := d.Image, d.Settings
 	taskHandler, todoHandler, logHandler, icsHandler := d.Task, d.Todo, d.Log, d.Ics
 	calendarHandler, locationHandler, taskTemplateHandler := d.Calendar, d.Location, d.TaskTemplate
+	webhookHandler := d.Webhook
 
 	// ── Public ──────────────────────────────────────────────────
 	public.GET("/api/system/status", func(c *gin.Context) {
@@ -126,6 +128,12 @@ func RegisterRoutes(d RouteDeps) {
 	familyAuth.PUT("/api/tasks/:task_id/enabled", taskHandler.SetEnabled)
 	familyAuth.DELETE("/api/tasks/:task_id", taskHandler.Delete)
 	familyAuth.POST("/api/tasks/:task_id/trigger", taskHandler.Trigger)
+
+	// Webhooks
+	familyAuth.GET("/api/family-webhooks", webhookHandler.ListFamily)
+	familyAuth.PUT("/api/family-webhooks", webhookHandler.ReplaceFamily)
+	familyAuth.GET("/api/tasks/:task_id/webhooks", webhookHandler.ListTask)
+	familyAuth.PUT("/api/tasks/:task_id/webhooks", webhookHandler.ReplaceTask)
 
 	// Task Logs
 	familyAuth.GET("/api/tasks/:task_id/logs", logHandler.ListLogs)

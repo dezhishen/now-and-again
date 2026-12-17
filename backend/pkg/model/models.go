@@ -271,6 +271,44 @@ type TaskLogModel struct {
 
 func (TaskLogModel) TableName() string { return "task_logs" }
 
+// ─── Hook Log ────────────────────────────────────────────────────
+
+type HookLogModel struct {
+	BaseModel
+	FamilyID   string `gorm:"index;type:char(36);not null"`
+	TaskID     string `gorm:"index;type:char(36)"`
+	TodoID     string `gorm:"index;type:char(36)"`
+	Event      string `gorm:"index;size:64;not null"`
+	HookName   string `gorm:"index;size:64;not null"`
+	Runner     string `gorm:"size:16;not null"`
+	Status     string `gorm:"size:16;not null"`
+	Error      string `gorm:"type:text"`
+	DurationMs int64  `gorm:"not null;default:0"`
+}
+
+func (HookLogModel) TableName() string { return "hook_logs" }
+
+// ─── Webhook ────────────────────────────────────────────────────
+
+// WebhookModel stores one webhook instance. TaskID is nil for a family-level
+// global webhook and non-nil for a task-level webhook.
+type WebhookModel struct {
+	BaseModel
+	FamilyID        string  `gorm:"index;type:char(36);not null"`
+	TaskID          *string `gorm:"index;type:char(36)"`
+	Name            string  `gorm:"size:128;not null"`
+	Enabled         bool    `gorm:"not null"`
+	URL             string  `gorm:"type:text;not null"`
+	Method          string  `gorm:"size:16;not null;default:POST"`
+	Headers         string  `gorm:"type:text"` // JSON object {header: value}
+	TimeoutSeconds  int     `gorm:"not null;default:10"`
+	Events          string  `gorm:"type:text"` // JSON array; empty means all events
+	ExcludedTaskIDs string  `gorm:"type:text"` // JSON array; family-global blacklist
+	SortOrder       int     `gorm:"not null;default:0"`
+}
+
+func (WebhookModel) TableName() string { return "webhooks" }
+
 // ─── ICS Feed ────────────────────────────────────────────────────
 
 type IcsFeedModel struct {

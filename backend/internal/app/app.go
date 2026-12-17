@@ -20,6 +20,7 @@ import (
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
 	"github.com/dezhishen/now-and-again/backend/internal/service"
 	"github.com/dezhishen/now-and-again/backend/internal/webui"
+	"github.com/dezhishen/now-and-again/backend/pkg/hook"
 	"github.com/dezhishen/now-and-again/backend/pkg/logger"
 	"github.com/dezhishen/now-and-again/backend/pkg/scheduler"
 	"github.com/dezhishen/now-and-again/backend/pkg/tasktemplate/builtin"
@@ -73,6 +74,8 @@ func New(cfg *config.Config) (*App, error) {
 	imageRepo := repository.NewImageRepo(db)
 	settingsRepo := repository.NewSettingsRepo(db)
 	taskRepo := repository.NewTaskRepo(db)
+	webhookRepo := repository.NewWebhookRepo(db)
+	hook.GetManager().SetLogStore(repository.NewHookLogRepo(db))
 	icsRepo := repository.NewIcsRepo(db)
 	taskTemplateRepo := repository.NewTaskTemplateRepo(db)
 
@@ -95,6 +98,7 @@ func New(cfg *config.Config) (*App, error) {
 	logSvc := service.NewLogService(taskRepo)
 	icsSvc := service.NewIcsService(icsRepo, taskRepo, apiKeyRepo, userRepo, familyRepo)
 	calendarSvc := service.NewCalendarService(taskRepo, familyRepo)
+	webhookSvc := service.NewWebhookService(webhookRepo, taskRepo, familyRepo)
 	taskTemplateSvc := service.NewTaskTemplateService(taskTemplateRepo)
 
 	// Set data dir for builtin provider (admins can place custom .yaml in ${DATA_DIR}/templates/)
@@ -116,7 +120,7 @@ func New(cfg *config.Config) (*App, error) {
 	}
 
 	// ── Bundle contracts ────────────────────────────────────────
-	allContracts := service.NewAllContracts(userSvc, familySvc, apiKeySvc, floorPlanSvc, taskSvc, todoSvc, logSvc, calendarSvc, taskTemplateSvc)
+	allContracts := service.NewAllContracts(userSvc, familySvc, apiKeySvc, floorPlanSvc, taskSvc, todoSvc, logSvc, calendarSvc, webhookSvc, taskTemplateSvc)
 
 	// ── HTTP Router ─────────────────────────────────────────────
 	router := gin.Default()
@@ -157,6 +161,7 @@ func New(cfg *config.Config) (*App, error) {
 		Ics:          &handler.IcsHandlers{Svc: icsSvc},
 		Calendar:     &handler.CalendarHandlers{Svc: calendarSvc},
 		Location:     &handler.LocationHandlers{C: floorPlanSvc},
+		Webhook:      &handler.WebhookHandlers{Svc: webhookSvc},
 		TaskTemplate: &handler.TaskTemplateHandlers{Svc: taskTemplateSvc},
 	})
 

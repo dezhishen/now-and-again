@@ -95,6 +95,7 @@ backend/
     schedule/              调度语义 + Action 注册表 (once/daily/weekly/monthly/yearly/interval)
     scheduler/             任务调度引擎 (按 NextOccurrence 单跳重排)
     todopolicy/            上一条待办处理策略注册表 (keep/update_time/skip/allow_multiple)
+    hook/                  Hook 主干框架 (注册表/Manager/Runner/日志接口)，内置实现位于 hook/webhook
     taskkind/              任务类型插件 (simple, inspection, chain)
     tasktemplate/          任务模板系统 (Provider 接口 + 内置 + HTTP 订阅)
     locationkind/          地点类型插件 (indoor)
@@ -130,8 +131,22 @@ frontend/
 | 调度类型 | `pkg/schedule/`（Action 注册表） | `components/schedule/registry.ts` | once, daily, weekly, monthly, yearly, interval |
 | 上一条待办策略 | `pkg/todopolicy/` | 任务表单策略下拉 | keep, update_time, skip, allow_multiple |
 | ICS 鉴权类型 | `internal/service/ics_auth_*.go` | `views/family/icsAuthRegistry.ts` | api_key, basic |
+| Hook 实现 | `pkg/hook/<name>/`（内置经 `pkg/hook/builtin` 引入） | 任务表单「进阶配置」/ 家庭设置页 Webhook 编辑器 | webhook |
 
 新增类型只需实现接口并注册（`init()` 自动注册），无需修改任何现有代码。
+
+### Hook 体系
+
+Hook 是主干能力（`backend/pkg/hook`），与 `taskkind` 等插件解耦；插件实现代码中不出现任何 Hook 引用。
+
+- **事件**：`task.created` / `task.updated` / `task.deleted` / `todo.created` / `todo.completed` / `todo.skipped` / `todo.interrupted`。
+- **注册与排序**：实现 `hook.Handler`（`Name`、`Priority`、`Events`、`Runner`、`Handle`），`init()` 注册到 `hook.Registry`；按事件取列表，按 `Priority` 升序、`Name` 升序依次触发，主干不判断具体 Hook 名称。
+- **Runner**：`sync` 同步内联；`async` 使用有界协程池 + 有界队列（默认 4 workers / 64 queue），队列满返回 `ErrQueueFull`。
+- **多实例配置**：`webhooks` 表保存任务级与家庭级 Webhook；同一事件可配置多个实例，按提交顺序依次触发。`Manager.Fire` 支持同一 Handler 匹配多个配置实例，并按配置 `Label` 写入日志。
+- **任务级 Webhook**：任务表单「进阶配置」中配置，作用于该任务及其子任务树；任务删除并触发 `task.deleted` 后清理。
+- **家庭全局 Webhook**：家庭设置页配置，默认对家庭全部任务生效；支持黑名单 `excluded_task_ids` 排除已有任务（命中任务 ID 或 `RootTaskID` 时跳过，任务级 Webhook 不受影响）。
+- **日志**：每次调度将 `event`、`hook`（Webhook 实例名称）、`runner`、`status`、`error`、`duration_ms` 写入 `hook_logs`（`internal/repository/hook_log_repo.go` 注入 `hook.LogStore`）。
+- **内置实现**：`pkg/hook/webhook` 按 Webhook 配置的 URL/method/headers/timeout 发送事件 JSON。
 
 taskkind 各类型实现细节请参考：
 - [simple](../../backend/pkg/taskkind/simple/README.md)
@@ -226,6 +241,7 @@ taskkind.TaskStorage（注入给 Handler 的方法集合）
 | ICS 鉴权类型（后端） | 在 `internal/service/` 新增实现 `icsAuthStrategy` 的文件，`init()` 中注册 | 服务层 map 查找 |
 | ICS 鉴权类型（前端） | 新增 `views/family/icsAuthTypes/<order>-<name>.ts` | `icsAuthRegistry.ts` 自动 glob |
 | CLI 任务类型 UI | 在 `cli/cmd/` 新增 `task_kind_<kind>.go`，`init()` 注册 `taskui` | 同包 `init()` 自动执行 |
+| Hook 实现 | 新增 `pkg/hook/<name>/` 实现 `hook.Handler` 并在 `pkg/hook/builtin/<name>.go` blank import | 服务层只 import `pkg/hook/builtin` |
 
 - **taskkind**：`TaskManager` struct 管理 Handler 注册表；`TaskStorage` 注入复合 handler 的委托能力。
 - **tasktemplate**：`Provider` 注册表 + 可选能力接口（如 `FamilyRefreshPolicy`），服务层不按具体 Provider 类型分支。

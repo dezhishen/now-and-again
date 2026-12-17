@@ -46,6 +46,7 @@ func TestRegisterRoutesWithDeps(t *testing.T) {
 		Calendar:     &CalendarHandlers{},
 		Location:     &LocationHandlers{},
 		TaskTemplate: &TaskTemplateHandlers{},
+		Webhook:      &WebhookHandlers{},
 	})
 
 	routes := router.Routes()
@@ -57,6 +58,10 @@ func TestRegisterRoutesWithDeps(t *testing.T) {
 		"POST /api/task-templates":                    false,
 		"GET /api/ics/:token":                         false,
 		"GET /api/task-template-subscriptions":        false,
+		"GET /api/family-webhooks":                    false,
+		"PUT /api/family-webhooks":                    false,
+		"GET /api/tasks/:task_id/webhooks":            false,
+		"PUT /api/tasks/:task_id/webhooks":            false,
 	}
 	for _, r := range routes {
 		key := r.Method + " " + r.Path

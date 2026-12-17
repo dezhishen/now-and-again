@@ -10,6 +10,7 @@ import (
 
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
 	"github.com/dezhishen/now-and-again/backend/internal/requestctx"
+	"github.com/dezhishen/now-and-again/backend/pkg/hook"
 	"github.com/dezhishen/now-and-again/backend/pkg/taskkind"
 	"github.com/dezhishen/now-and-again/backend/pkg/types"
 )
@@ -150,7 +151,18 @@ func (s *TodoService) CompleteTodo(ctx context.Context, todoID uuid.UUID, req *t
 	if err != nil {
 		return nil, err
 	}
-	return todoModelToType(t), nil
+	result := todoModelToType(t)
+	if updated {
+		if eventType, ok := todoStatusHookEvents[types.TodoStatus(status)]; ok {
+			s.fireHook(ctx, hook.Event{
+				Type:       eventType,
+				OccurredAt: s.now(),
+				Task:       result.Task,
+				Todo:       result,
+			})
+		}
+	}
+	return result, nil
 }
 
 func todoModelToType(t *repository.TodoModel) *types.Todo {

@@ -9,7 +9,9 @@ import { getDefaultCheckItems, getTaskKinds, getFormComponent, getDefaultTaskKin
 import { buildScheduleDataForType, getScheduleTypes, isOneShotSchedule, scheduleStateFromData, applyTemplateForType } from '@/components/schedule/registry'
 import ScheduleDataFields from '@/components/schedule/ScheduleDataFields.vue'
 import { COMMON_TIMEZONES, formatInstantInTimezone, getDeviceTimezone, isValidTimezone, wallTimeToInstant } from '@/composables/timezone'
-import { ApiRequestError, type FamilyGroup, type Task, type TaskTemplate } from '@/types'
+import WebhookListEditor from '@/components/WebhookListEditor.vue'
+import { formToWebhookInput, validateWebhookForms, webhooksToForms, type WebhookForm } from '@/composables/useWebhookForm'
+import { ApiRequestError, type FamilyGroup, type Task, type TaskTemplate, type Webhook } from '@/types'
 
 const props = defineProps<{
   familyTimezone: string
@@ -34,6 +36,8 @@ const taskGroupID = ref('')
 const taskLocationID = ref('')
 const taskKind = ref(getDefaultTaskKind())
 const checkItems = ref<any[]>([])
+const webhookForms = ref<WebhookForm[]>([])
+const configTab = ref<'general' | 'advanced'>('general')
 const saving = ref(false)
 
 const taskSchedule = ref('daily')
@@ -139,6 +143,8 @@ function openCreate(kind?: string) {
   taskLocationID.value = ''
   taskKind.value = kind
   checkItems.value = getDefaultCheckItems(kind) ? [...getDefaultCheckItems(kind)!] : []
+  webhookForms.value = []
+  configTab.value = 'general'
   clearError()
   open.value = true
 }
@@ -154,6 +160,8 @@ function applyTemplate(tmpl: TaskTemplate, taskDefaults: any, extraSchema: any) 
     : 'keep'
   taskGroupID.value = taskDefaults?.group_id || ''
   taskLocationID.value = taskDefaults?.location_id || ''
+  webhookForms.value = []
+  configTab.value = 'general'
   taskKind.value = tmpl.kind
   if (typeof taskDefaults?.timezone === 'string' && isValidTimezone(taskDefaults.timezone)) {
     taskTimezoneSource.value = 'custom'
@@ -200,6 +208,8 @@ async function openEdit(task: Task) {
     taskCustomTimezone.value = ''
   }
   checkItems.value = []
+  webhookForms.value = []
+  configTab.value = 'general'
 
   const editKind = task.kind || getDefaultTaskKind()
   if (getFormComponent(editKind)) {
@@ -208,6 +218,10 @@ async function openEdit(task: Task) {
       checkItems.value = parseExtra(editKind, res.extra)
     } catch { /* non-critical */ }
   }
+  try {
+    const hooks = await api.get<Webhook[]>('/tasks/' + task.id + '/webhooks')
+    webhookForms.value = webhooksToForms(Array.isArray(hooks) ? hooks : [])
+  } catch { webhookForms.value = [] }
 
   open.value = true
   loadScheduleData(task.schedule_data || {})
@@ -220,6 +234,12 @@ async function saveTask() {
   const timezone = taskTimezone.value
   if (!isValidTimezone(timezone)) {
     setError(new ApiRequestError({ code: 'VALIDATION_ERROR', summary: t('taskForm.timezoneInvalid') }, 400))
+    return
+  }
+  const webhookError = validateWebhookForms(webhookForms.value)
+  if (webhookError) {
+    configTab.value = 'advanced'
+    setError(new ApiRequestError({ code: 'VALIDATION_ERROR', summary: webhookError }, 400))
     return
   }
   saving.value = true
@@ -247,12 +267,18 @@ async function saveTask() {
     taskFields.display_summary = displaySummary
   }
 
+  const webhooksBody = { webhooks: webhookForms.value.map(formToWebhookInput) }
   try {
     if (editingTask.value) {
       await api.put('/tasks/' + editingTask.value.id, body)
+      await api.put('/tasks/' + editingTask.value.id + '/webhooks', webhooksBody)
       toast.success('任务已更新')
     } else {
-      await api.post('/tasks', body)
+      const created = await api.post<Task>('/tasks', body)
+      editingTask.value = created
+      if (webhookForms.value.length > 0) {
+        await api.put('/tasks/' + created.id + '/webhooks', webhooksBody)
+      }
       toast.success('任务已创建')
     }
     open.value = false
@@ -267,122 +293,184 @@ defineExpose({ openCreate, openEdit, applyTemplate, close })
 <template>
   <Teleport to="body">
     <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" v-esc="close">
-      <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-[90vw] max-w-2xl max-h-[85vh] flex flex-col">
-        <div class="flex items-center justify-between px-4 py-3 border-b dark:border-gray-700">
-          <h3 class="font-bold dark:text-gray-200">{{ editingTask ? t('taskCard.edit') : t('taskKind.create') }}</h3>
-          <button class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-lg" @click="close">✕</button>
+      <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-[94vw] max-w-5xl h-[85vh] max-h-[760px] flex flex-col">
+        <div class="flex items-center justify-between px-5 py-3 border-b dark:border-gray-700">
+          <h3 class="font-bold dark:text-gray-200 truncate min-w-0 mr-2" data-testid="task-modal-title" :title="editingTask ? taskName : t('taskKind.create')">
+            {{ editingTask ? (taskName || t('taskCard.edit')) : t('taskKind.create') }}
+          </h3>
+          <button class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-lg flex-shrink-0" @click="close">✕</button>
         </div>
-        <div class="flex-1 overflow-auto p-4 space-y-3">
+        <div class="flex-1 min-h-0 overflow-auto p-5">
           <ErrorDisplay :error="error" @close="clearError" />
-          <!-- Kind selector (disabled when editing) -->
-          <div>
-            <label class="text-xs text-gray-400 block mb-1">任务类型</label>
-            <select v-model="taskKind" data-testid="task-kind" class="input" :disabled="!!editingTask">
-              <option v-for="k in allKinds" :key="k.kind" :value="k.kind">{{ t(k.labelKey) }}</option>
-            </select>
+          <div class="tabs-sm" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              class="tab-sm"
+              :class="{ active: configTab === 'general' }"
+              data-testid="task-tab-general"
+              @click="configTab = 'general'"
+            >{{ t('taskForm.generalConfig') }}</button>
+            <button
+              type="button"
+              role="tab"
+              class="tab-sm flex items-center gap-1"
+              :class="{ active: configTab === 'advanced' }"
+              data-testid="task-tab-advanced"
+              @click="configTab = 'advanced'"
+            >
+              <span>{{ t('taskForm.advancedConfig') }}</span>
+              <span v-if="webhookForms.length" class="text-[10px] px-1 rounded-full bg-primary/10 text-primary">{{ webhookForms.length }}</span>
+            </button>
           </div>
-          <div>
-            <label class="text-xs text-gray-400 block mb-1">任务名称</label>
-            <input v-model="taskName" data-testid="task-name" class="input" placeholder="输入任务名称" />
-          </div>
-          <div>
-            <label class="text-xs text-gray-400 block mb-1">调度方式</label>
-            <select v-model="taskSchedule" class="input">
-              <option v-for="s in SCHEDULE_TYPES" :key="s.value" :value="s.value">{{ t(s.labelKey) }}</option>
-            </select>
-          </div>
-          <div>
-            <label class="text-xs text-gray-400 block mb-1">触发时间</label>
-            <input v-model="taskScheduleData.time" type="time" class="input" />
-          </div>
-          <ScheduleDataFields v-model="taskScheduleData" :type="taskSchedule" />
-          <!-- Timezone -->
-          <div>
-            <label class="text-xs text-gray-400 block mb-1">{{ t('taskForm.timezone') }}</label>
-            <div class="flex flex-wrap gap-2 items-center">
-              <select v-model="taskTimezoneSource" data-testid="task-timezone-source" class="input flex-1">
-                <option value="family">{{ t('taskForm.tzFamily') }} · {{ familyTimezone }}</option>
-                <option value="device">{{ t('taskForm.tzDevice') }} · {{ deviceTimezone }}</option>
-                <option value="custom">{{ t('taskForm.tzCustom') }}</option>
-              </select>
-              <input
-                v-if="taskTimezoneSource === 'custom'"
-                v-model="taskCustomTimezone"
-                data-testid="task-timezone-custom"
-                list="task-timezone-options"
-                class="input flex-1"
-                :placeholder="t('taskForm.tzPlaceholder')"
+          <div v-if="configTab === 'general'" class="space-y-3">
+            <!-- 基本信息 -->
+            <section class="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/20 p-3.5">
+              <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2.5">{{ t('taskForm.basicInfo') }}</h4>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label class="text-xs text-gray-400 block mb-1">任务类型</label>
+                  <select v-model="taskKind" data-testid="task-kind" class="input" :disabled="!!editingTask">
+                    <option v-for="k in allKinds" :key="k.kind" :value="k.kind">{{ t(k.labelKey) }}</option>
+                  </select>
+                </div>
+                <div class="md:col-span-2">
+                  <label class="text-xs text-gray-400 block mb-1">任务名称</label>
+                  <input v-model="taskName" data-testid="task-name" class="input" placeholder="输入任务名称" />
+                </div>
+              </div>
+            </section>
+
+            <!-- 调度设置 -->
+            <section class="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/20 p-3.5">
+              <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2.5">{{ t('taskForm.scheduleSettings') }}</h4>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                  <label class="text-xs text-gray-400 block mb-1">调度方式</label>
+                  <select v-model="taskSchedule" class="input">
+                    <option v-for="s in SCHEDULE_TYPES" :key="s.value" :value="s.value">{{ t(s.labelKey) }}</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="text-xs text-gray-400 block mb-1">触发时间</label>
+                  <input v-model="taskScheduleData.time" type="time" class="input" />
+                </div>
+                <div>
+                  <label class="text-xs text-gray-400 block mb-1">{{ t('taskForm.timezone') }}</label>
+                  <div class="space-y-1.5">
+                    <select v-model="taskTimezoneSource" data-testid="task-timezone-source" class="input">
+                      <option value="family">{{ t('taskForm.tzFamily') }} · {{ familyTimezone }}</option>
+                      <option value="device">{{ t('taskForm.tzDevice') }} · {{ deviceTimezone }}</option>
+                      <option value="custom">{{ t('taskForm.tzCustom') }}</option>
+                    </select>
+                    <input
+                      v-if="taskTimezoneSource === 'custom'"
+                      v-model="taskCustomTimezone"
+                      data-testid="task-timezone-custom"
+                      list="task-timezone-options"
+                      class="input"
+                      :placeholder="t('taskForm.tzPlaceholder')"
+                    />
+                    <datalist id="task-timezone-options">
+                      <option v-for="tz in timezoneOptions" :key="tz" :value="tz" />
+                    </datalist>
+                  </div>
+                  <p class="text-xs text-gray-400 mt-1">{{ t('taskForm.timezoneHint') }}</p>
+                  <p v-if="!taskTimezoneIsValid" class="text-xs text-danger mt-1">{{ t('taskForm.timezoneInvalid') }}</p>
+                  <p v-else-if="taskOncePreview" class="text-xs text-gray-400 mt-1">
+                    {{ t('taskForm.timezonePreview') }}: {{ taskOncePreview }}
+                  </p>
+                </div>
+                <div v-if="taskSchedule !== 'daily'" class="md:col-span-3">
+                  <ScheduleDataFields v-model="taskScheduleData" :type="taskSchedule" />
+                </div>
+              </div>
+            </section>
+
+            <!-- 执行策略 -->
+            <section class="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/20 p-3.5">
+              <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2.5">{{ t('taskForm.executionPolicy') }}</h4>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label class="text-xs text-gray-400 block mb-1">{{ t('taskForm.duration') }}（可选）</label>
+                  <div class="flex flex-wrap gap-1.5 mb-1.5">
+                    <button v-for="opt in DURATION_OPTIONS" :key="opt.value"
+                      type="button"
+                      data-testid="task-duration-preset"
+                      class="text-xs px-2.5 py-1 rounded border transition-colors"
+                      :class="taskDuration === opt.value ? 'bg-primary text-white border-primary' : 'border-gray-200 dark:border-gray-600 dark:text-gray-400 hover:border-primary'"
+                      @click="taskDuration = taskDuration === opt.value ? '' : opt.value">
+                      {{ opt.label }}
+                    </button>
+                  </div>
+                  <div class="flex gap-1.5">
+                    <input v-model="taskDuration" data-testid="task-duration" :placeholder="t('taskForm.durationPlaceholder')" class="input flex-1" />
+                    <button v-if="taskDuration" type="button" class="text-xs text-gray-400 hover:text-danger flex-shrink-0" @click="taskDuration = ''">{{ t('taskForm.durationClear') }}</button>
+                  </div>
+                  <p class="text-xs text-gray-400 mt-1">{{ t('taskForm.durationHint') }}</p>
+                </div>
+                <div>
+                  <label class="text-xs text-gray-400 block mb-1">{{ t('taskForm.previousTodoStrategy') }}</label>
+                  <select v-model="taskPreviousTodoStrategy" data-testid="task-previous-strategy" class="input">
+                    <option v-for="p in policies" :key="p.name" :value="p.name">{{ policyLabel(p) }}</option>
+                  </select>
+                  <p class="text-xs text-gray-400 mt-1">{{ t('taskForm.previousTodoStrategyHint') }}</p>
+                </div>
+              </div>
+            </section>
+
+            <!-- 分配与地点 -->
+            <section class="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/20 p-3.5">
+              <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2.5">{{ t('taskForm.assignment') }}</h4>
+              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label class="text-xs text-gray-400 block mb-1">关联地点（可选）</label>
+                  <div class="flex gap-2 items-center">
+                    <select v-model="taskLocationID" class="input flex-1">
+                      <option value="">不关联</option>
+                      <option v-for="loc in locations" :key="loc.id" :value="loc.id">{{ loc.name }}</option>
+                    </select>
+                    <button v-if="taskLocationID" class="text-xs text-gray-400 hover:text-danger flex-shrink-0" @click="taskLocationID = ''">清除</button>
+                  </div>
+                </div>
+                <div>
+                  <label class="text-xs text-gray-400 block mb-1">分配给小组（可选）</label>
+                  <div class="flex gap-2 items-center">
+                    <select v-model="taskGroupID" class="input flex-1">
+                      <option value="">全部成员</option>
+                      <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
+                    </select>
+                    <button v-if="taskGroupID" class="text-xs text-gray-400 hover:text-danger flex-shrink-0" @click="taskGroupID = ''">清除</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- 类型专属配置 -->
+            <section v-if="getFormComponent(taskKind)" class="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/20 p-3.5">
+              <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-2.5">{{ t('taskForm.typeSettings') }}</h4>
+              <component
+                :is="getFormComponent(taskKind)"
+                :key="taskKind"
+                v-model="checkItems"
+                :groups="groups"
+                :locations="locations"
               />
-              <datalist id="task-timezone-options">
-                <option v-for="tz in timezoneOptions" :key="tz" :value="tz" />
-              </datalist>
-            </div>
-            <p class="text-xs text-gray-400 mt-1">{{ t('taskForm.timezoneHint') }}</p>
-            <p v-if="!taskTimezoneIsValid" class="text-xs text-danger mt-1">{{ t('taskForm.timezoneInvalid') }}</p>
-            <p v-else-if="taskOncePreview" class="text-xs text-gray-400 mt-1">
-              {{ t('taskForm.timezonePreview') }}: {{ taskOncePreview }}
-            </p>
+            </section>
           </div>
-          <!-- Duration -->
-          <div>
-            <label class="text-xs text-gray-400 block mb-1">{{ t('taskForm.duration') }}（可选）</label>
-            <div class="flex flex-wrap gap-1.5 mb-1.5">
-              <button v-for="opt in DURATION_OPTIONS" :key="opt.value"
-                type="button"
-                data-testid="task-duration-preset"
-                class="text-xs px-2.5 py-1 rounded border transition-colors"
-                :class="taskDuration === opt.value ? 'bg-primary text-white border-primary' : 'border-gray-200 dark:border-gray-600 dark:text-gray-400 hover:border-primary'"
-                @click="taskDuration = taskDuration === opt.value ? '' : opt.value">
-                {{ opt.label }}
-              </button>
-            </div>
-            <div class="flex gap-1.5">
-              <input v-model="taskDuration" data-testid="task-duration" :placeholder="t('taskForm.durationPlaceholder')" class="input flex-1" />
-              <button v-if="taskDuration" type="button" class="text-xs text-gray-400 hover:text-danger flex-shrink-0" @click="taskDuration = ''">{{ t('taskForm.durationClear') }}</button>
-            </div>
-            <p class="text-xs text-gray-400 mt-1">{{ t('taskForm.durationHint') }}</p>
+
+          <!-- Advanced configuration -->
+          <div v-else class="space-y-3">
+            <section class="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/20 p-3.5">
+              <h4 class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400 mb-1">{{ t('taskForm.webhooks') }}</h4>
+              <p class="text-xs text-gray-400 mb-3">{{ t('taskForm.webhooksHint') }}</p>
+              <WebhookListEditor v-model="webhookForms" />
+            </section>
           </div>
-          <!-- Previous pending todo strategy -->
-          <div>
-            <label class="text-xs text-gray-400 block mb-1">{{ t('taskForm.previousTodoStrategy') }}</label>
-            <select v-model="taskPreviousTodoStrategy" data-testid="task-previous-strategy" class="input">
-              <option v-for="p in policies" :key="p.name" :value="p.name">{{ policyLabel(p) }}</option>
-            </select>
-            <p class="text-xs text-gray-400 mt-1">{{ t('taskForm.previousTodoStrategyHint') }}</p>
-          </div>
-          <div>
-            <label class="text-xs text-gray-400 block mb-1">关联地点（可选）</label>
-            <div class="flex gap-2 items-center">
-              <select v-model="taskLocationID" class="input flex-1">
-                <option value="">不关联</option>
-                <option v-for="loc in locations" :key="loc.id" :value="loc.id">{{ loc.name }}</option>
-              </select>
-              <button v-if="taskLocationID" class="text-xs text-gray-400 hover:text-danger flex-shrink-0" @click="taskLocationID = ''">清除</button>
-            </div>
-          </div>
-          <div>
-            <label class="text-xs text-gray-400 block mb-1">分配给小组（可选）</label>
-            <div class="flex gap-2 items-center">
-              <select v-model="taskGroupID" class="input flex-1">
-                <option value="">全部成员</option>
-                <option v-for="g in groups" :key="g.id" :value="g.id">{{ g.name }}</option>
-              </select>
-              <button v-if="taskGroupID" class="text-xs text-gray-400 hover:text-danger flex-shrink-0" @click="taskGroupID = ''">清除</button>
-            </div>
-          </div>
-          <!-- Kind-specific extra fields (only) — sub-component provides just the extra UI -->
-          <component
-            :is="getFormComponent(taskKind)"
-            v-if="getFormComponent(taskKind)"
-            :key="taskKind"
-            v-model="checkItems"
-            :groups="groups"
-            :locations="locations"
-          />
         </div>
-        <div class="flex gap-2 px-4 py-3 border-t dark:border-gray-700">
-          <button class="btn-primary flex-1" data-testid="task-submit" :disabled="saving" @click="saveTask">{{ saving ? t('app.saving') : editingTask ? '保存' : '创建' }}</button>
-          <button class="btn-secondary" data-testid="task-cancel" @click="close">取消</button>
+        <div class="flex items-center justify-end gap-2 px-5 py-3 border-t dark:border-gray-700">
+          <button class="btn-secondary min-w-[84px]" data-testid="task-cancel" @click="close">取消</button>
+          <button class="btn-primary min-w-[96px]" data-testid="task-submit" :disabled="saving" @click="saveTask">{{ saving ? t('app.saving') : editingTask ? '保存' : '创建' }}</button>
         </div>
       </div>
     </div>

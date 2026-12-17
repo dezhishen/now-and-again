@@ -11,8 +11,10 @@ import { useErrorHandler } from '@/composables/useErrorHandler'
 import { copyWithToast } from '@/composables/useClipboard'
 import { COMMON_TIMEZONES, getDeviceTimezone, isValidTimezone } from '@/composables/timezone'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
+import WebhookListEditor from '@/components/WebhookListEditor.vue'
+import { formToWebhookInput, validateWebhookForms, webhooksToForms, type WebhookForm } from '@/composables/useWebhookForm'
 import { ApiRequestError } from '@/types'
-import type { Family } from '@/types'
+import type { Family, Task, Webhook } from '@/types'
 
 const router = useRouter()
   const { t } = useI18n()
@@ -21,7 +23,7 @@ const familyId = () => auth.activeFamilyId || ''
 
 // Reload data when this tab becomes active
 const refreshKey = inject<Ref<string>>('refreshKey', ref(''))
-watch(refreshKey, (newVal) => { if (newVal === 'settings') withLoading(loadFamily) })
+watch(refreshKey, (newVal) => { if (newVal === 'settings') withLoading(async () => { await loadFamily(); await loadWebhooks() }) })
 
 const family = ref<Family | null>(null)
 const { loading, withLoading } = useLoading()
@@ -31,6 +33,10 @@ const saving = ref(false)
 const saved = ref(false)
 const timezoneSaving = ref(false)
 const timezoneSaved = ref(false)
+const webhookForms = ref<WebhookForm[]>([])
+const webhookTasks = ref<{ id: string; name: string }[]>([])
+const webhooksSaving = ref(false)
+const webhooksSaved = ref(false)
 const { error, setError, clearError } = useErrorHandler()
 const timezoneOptions = computed(() => Array.from(new Set([getDeviceTimezone(), ...COMMON_TIMEZONES])))
 
@@ -40,6 +46,43 @@ async function loadFamily() {
     editName.value = family.value.name
     editTimezone.value = family.value.timezone || 'Asia/Shanghai'
   } catch { /* */ }
+}
+
+async function loadWebhooks() {
+  try {
+    const hooks = await api.get<Webhook[]>('/family-webhooks')
+    webhookForms.value = webhooksToForms(Array.isArray(hooks) ? hooks : [])
+  } catch { webhookForms.value = [] }
+  try {
+    const tasks = await api.get<Task[]>('/tasks')
+    webhookTasks.value = (Array.isArray(tasks) ? tasks : []).map(task => ({ id: task.id, name: task.name }))
+    const existing = new Set(webhookTasks.value.map(task => task.id))
+    webhookForms.value = webhookForms.value.map(form => ({
+      ...form,
+      excluded_task_ids: form.excluded_task_ids.filter(id => existing.has(id)),
+    }))
+  } catch { webhookTasks.value = [] }
+}
+
+async function saveWebhooks() {
+  const validation = validateWebhookForms(webhookForms.value)
+  if (validation) {
+    setError(new ApiRequestError({ code: 'VALIDATION_ERROR', summary: validation }, 400))
+    return
+  }
+  webhooksSaving.value = true
+  clearError()
+  webhooksSaved.value = false
+  try {
+    const saved = await api.put<Webhook[]>('/family-webhooks', {
+      webhooks: webhookForms.value.map(formToWebhookInput),
+    })
+    webhookForms.value = webhooksToForms(Array.isArray(saved) ? saved : [])
+    webhooksSaved.value = true
+    setTimeout(() => { webhooksSaved.value = false }, 2000)
+  } catch (e: any) {
+    setError(e)
+  } finally { webhooksSaving.value = false }
 }
 
 async function saveTimezone() {
@@ -64,6 +107,7 @@ async function saveTimezone() {
 onMounted(async () => {
   loading.value = true
   await loadFamily()
+  await loadWebhooks()
   loading.value = false
 })
 
@@ -147,6 +191,23 @@ async function copyInviteCode() {
         </button>
       </div>
       <p class="text-xs text-gray-400 mt-2">{{ t('settingsPage.timezoneHint') }}</p>
+    </div>
+
+    <!-- Family Webhooks -->
+    <div class="card mb-4">
+      <label class="text-sm text-gray-400 mb-2 block">{{ t('settingsPage.familyWebhooks') }}</label>
+      <p class="text-xs text-gray-400 mb-3">{{ t('settingsPage.familyWebhooksHint') }}</p>
+      <WebhookListEditor v-model="webhookForms" :show-excluded="true" :tasks="webhookTasks" />
+      <div class="flex justify-end mt-3">
+        <button
+          class="btn-primary text-sm whitespace-nowrap"
+          data-testid="family-webhooks-save"
+          :disabled="webhooksSaving"
+          @click="saveWebhooks"
+        >
+          {{ webhooksSaving ? t('app.saving') : webhooksSaved ? t('settingsPage.webhooksSaved') : t('settingsPage.saveWebhooks') }}
+        </button>
+      </div>
     </div>
 
     <!-- Danger Zone -->

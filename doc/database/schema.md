@@ -24,6 +24,8 @@
 | `tasks` | 任务 | family_id, name, schedule_type, schedule_data, timezone, scheduled_at, enabled, kind, owner_kind, previous_todo_strategy, display_summary, group_id, location_id, parent_task_id, is_root |
 | `todos` | 待办事项 | task_id, family_id, location_id, status, remark, due_start, due_date |
 | `task_logs` | 操作日志 | task_id, todo_id, status, message, log_type, operator_id |
+| `webhooks` | Webhook 配置 | family_id, task_id(NULL=家庭全局), name, enabled, url, method, headers, timeout_seconds, events, excluded_task_ids, sort_order |
+| `hook_logs` | Hook 执行日志 | family_id, task_id, todo_id, event, hook_name, runner, status, error, duration_ms |
 | `chain_steps` | 任务链步骤 | task_id(root), sort_order, name, kind, group_id, location_id, child_task_id |
 | `check_items` | 巡检检查项 | task_id, name, sort_order |
 | `check_item_branches` | 检查项分支 | check_item_id, name, create_todo, branch_task_id, sort_order |
@@ -44,6 +46,7 @@
 | `refresh_token_models` | UNIQUE(token_hash) |
 | `api_key_models` | UNIQUE(key_hash), UNIQUE(key_prefix) |
 | `tasks` | (is_root, family_id), family_id, group_id, location_id, parent_task_id, scheduled_at |
+| `webhooks` | family_id, task_id |
 | `locations` | family_id, floor_plan_id |
 | `task_templates` | UNIQUE(family_id, provider_code, template_code) |
 | `task_template_subscriptions` | (family_id, provider_code) |
@@ -60,6 +63,42 @@
 | `scheduled_at` | datetime nullable | `once` 任务的权威 UTC 瞬时（由日期+时间+时区推导） |
 | `display_summary` | varchar(256) | 插件填充的列表展示文本（如 chain 的 `A→B→C`） |
 | `previous_todo_strategy` | varchar(32) | 上次待办处理策略：`keep`（保留并跳过本次生成，默认）/ `update_time`（更新时间）/ `skip`（跳过上次并生成本次）/ `allow_multiple`（允许并存）；策略通过 `init()` 注册 |
+
+## Webhook 配置
+
+`webhooks` 统一保存全部 Webhook 实例（支持同一事件多个实例）。`task_id IS NULL` 表示家庭全局 Webhook；非 NULL 表示任务级 Webhook（作用于该任务及其子任务树）。因 Webhook 未上线、无历史数据，v4 迁移直接创建该表并移除旧的 `tasks.hooks` 字段。
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `family_id` | char(36) | 所属家庭 |
+| `task_id` | char(36) nullable | NULL=家庭全局；非 NULL=任务级（任务 ID） |
+| `name` | varchar(128) | 展示名称，用于日志区分实例（空则默认 `webhook`） |
+| `enabled` | bool | 是否启用 |
+| `url` | text | 回调地址，必须为 http/https |
+| `method` | varchar(16) | HTTP 方法，默认 POST（GET/POST/PUT/PATCH/DELETE） |
+| `headers` | text | 请求头 JSON 对象 |
+| `timeout_seconds` | int | 超时秒数，默认 10，范围 1..300 |
+| `events` | text | 事件 JSON 数组；空数组表示全部事件 |
+| `excluded_task_ids` | text | 家庭全局黑名单任务 ID JSON 数组（任务级不允许设置） |
+| `sort_order` | int | 列表顺序（整体替换时按提交顺序写入） |
+
+解析顺序：任务级 Webhook（按事件任务 ID / `RootTaskID` 匹配）→ 家庭全局 Webhook（过滤黑名单后）；家庭全局黑名单命中事件任务 ID 或 `RootTaskID` 时跳过。
+
+## Hook 日志
+
+`hook_logs` 记录每次 Hook 调度结果，由 `hook.LogStore` 的数据库实现写入：
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `family_id` | char(36) | 所属家庭 |
+| `task_id` | char(36) | 任务 ID |
+| `todo_id` | char(36) | 待办 ID（待办事件时填充） |
+| `event` | varchar(64) | 事件类型（如 `task.created`、`todo.completed`） |
+| `hook_name` | varchar(64) | Hook 实例名称（优先使用 Webhook `name`，否则 Handler 名称） |
+| `runner` | varchar(16) | 实际使用的 Runner（`sync` / `async`） |
+| `status` | varchar(16) | `success` / `failed` |
+| `error` | text | 失败信息 |
+| `duration_ms` | int | 执行耗时（毫秒） |
 
 ## 插件表
 

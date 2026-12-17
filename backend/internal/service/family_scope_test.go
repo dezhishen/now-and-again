@@ -21,6 +21,9 @@ func newScopeTestDB(t *testing.T) *gorm.DB {
 	if err != nil {
 		t.Fatalf("open test db: %v", err)
 	}
+	if sqlDB, err := db.DB(); err == nil {
+		sqlDB.SetMaxOpenConns(1)
+	}
 	if err := db.AutoMigrate(
 		&model.UserModel{},
 		&model.AccountModel{},
@@ -33,6 +36,8 @@ func newScopeTestDB(t *testing.T) *gorm.DB {
 		&model.TaskModel{},
 		&model.TodoModel{},
 		&model.TaskLogModel{},
+		&model.WebhookModel{},
+		&model.HookLogModel{},
 		&model.ImageModel{},
 		&model.FloorPlanModel{},
 		&model.LocationModel{},

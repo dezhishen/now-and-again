@@ -7,6 +7,7 @@ import "time"
 type Task struct {
 	ID                   string     `json:"id"`
 	FamilyID             string     `json:"family_id"`
+	RootTaskID           string     `json:"root_task_id,omitempty"`
 	GroupID              string     `json:"group_id,omitempty"`
 	LocationID           string     `json:"location_id,omitempty"`
 	ParentTaskID         string     `json:"parent_task_id,omitempty"`

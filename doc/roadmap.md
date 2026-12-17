@@ -6,7 +6,7 @@
 
 | 模块 | 说明 |
 |------|------|
-| 🗄️ 数据模型 | 24 张表，GORM AutoMigrate |
+| 🗄️ 数据模型 | 26 张表，GORM AutoMigrate |
 | 🔐 认证体系 | JWT + Refresh Token + API Key（Scope 权限控制） |
 | 👤 用户管理 | 注册/登录/个人中心/管理员面板 |
 | 👨‍👩‍👧 家庭管理 | 创建/加入/邀请码/成员管理/审核 |
@@ -34,13 +34,13 @@
 
 让 Now & Again 从"人工驱动"走向"决策驱动"。核心目标：**降低人的重复劳动 — 人能不动手就不动手，能只决策不执行就只决策**。
 
-核心思路：对外提供 `fulfill` API，供外部系统主动完成待办；对内引入 Hook 插件体系，在待办生命周期中插入外部通知。两者结合，让"外部驱动 + 主动通知"替代"人手动操作"。
+核心思路：对外提供 `fulfill` API，供外部系统主动完成待办；对内引入 Hook 体系，在任务/待办生命周期中触发外部通知。两者结合，让"外部驱动 + 主动通知"替代"人手动操作"。
 
 | 能力 | 说明 |
 |------|------|
 | 🔗 `fulfill` API | `POST /api/tasks/:task_id/fulfill` — 外部检测器主动完成待办，触发链式推进 |
-| 🪝 Hook 插件体系 | 对标 `taskkind` 的插件化设计，支持 `webhook`、`mqtt`、`detector` 等外部交互插件 |
-| 🎛️ 任务级 Hook 配置 | 每个任务可自定义 webhook URL，完成/生成时回调外部系统 |
+| 🪝 Hook 体系 | 主干 Hook 框架已实现：生命周期事件、优先级排序、sync/async Runner（有界协程池）、执行日志落库；内置 `webhook`，后续可扩展 `mqtt`、`detector` 等 |
+| 🎛️ 多 Webhook 配置 | 已支持多个 Webhook（同一事件也可配置多个）存储于 `webhooks`；任务表单「进阶配置」配置任务级 Webhook；家庭设置页配置全局 Webhook 并通过黑名单排除已有任务 |
 | 🏗️ 前置基础（v1.0.x 已就绪） | CLI、Go SDK、API Key + Scope 权限体系，外部系统安全调用的基础 |
 | 📡 通知渠道（基于 Hook 扩展） | 邮件 → 企业微信 → 钉钉 → Push，逐步覆盖 |
 
@@ -64,12 +64,12 @@
 │  .CompleteTodo()  │ ──▶ CreateUserLog
 └────────┬──────────┘ ──▶ kind.Handler.OnTodo (chain 推进)
          │             ──▶ scheduler.MarkCompleted
-         │             ──▶ hook.Fire(HookTodoCompleted) ← 未来插件
+         │             ──▶ hook.Fire(todo.completed) ← Hook 主干
          ▼
     待办完成，任务链推进到下一步
 ```
 
-> 核心思路：`Fulfill` 是外部入口，之后**完全复用**现有的 `CompleteTodo` 流程——日志记录、chain 推进、调度器联动全部自动生效。Hook 插件体系作为后续扩展，对标 `taskkind` 的注册模式，在完成流程中插入 webhook 等外部通知逻辑。
+> 核心思路：`Fulfill` 是外部入口，之后**完全复用**现有的 `CompleteTodo` 流程——日志记录、chain 推进、调度器联动全部自动生效。Hook 主干体系已在生命周期中完成埋点，可配置 `webhook` 等 Hook 作为外部通知扩展。
 
 > **典型场景**：轮询检测器发现洗衣机洗涤完成 → 调用 `fulfill` API 自动完成"洗衣"待办 → chain 插件自动推进到"晒衣"步骤。
 

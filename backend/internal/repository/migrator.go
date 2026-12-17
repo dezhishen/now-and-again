@@ -88,6 +88,11 @@ func defaultMigrations() []Migration {
 			Name:    "task_previous_todo_strategy",
 			Up:      migrateV3PreviousTodoStrategy,
 		},
+		{
+			Version: 4,
+			Name:    "webhooks_and_hook_logs",
+			Up:      migrateV4WebhooksAndHookLogs,
+		},
 	}
 }
 

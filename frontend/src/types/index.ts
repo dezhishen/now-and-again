@@ -184,6 +184,7 @@ export interface Location {
 export interface Task {
   id: string
   family_id: string
+  root_task_id?: string
   group_id?: string
   location_id?: string
   parent_task_id?: string
@@ -356,4 +357,33 @@ export interface UpdateSubscriptionRequest {
   auto_refresh?: boolean
   refresh_interval_hours?: number
   enabled?: boolean
+}
+
+// ─── Webhook ──────────────────────────────────────────────────────
+
+export interface Webhook {
+  id: string
+  family_id: string
+  task_id?: string | null
+  name: string
+  enabled: boolean
+  url: string
+  method: string
+  headers?: Record<string, string>
+  timeout_seconds: number
+  events?: string[]
+  excluded_task_ids?: string[]
+  created_at?: string
+  updated_at?: string
+}
+
+export interface WebhookInput {
+  name: string
+  enabled: boolean
+  url: string
+  method: string
+  headers?: Record<string, string>
+  timeout_seconds: number
+  events?: string[]
+  excluded_task_ids?: string[]
 }
