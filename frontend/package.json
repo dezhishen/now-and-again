@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
+    "@types/node": "^26.6.12",
     "@vitejs/plugin-vue": "^5.1.0",
     "@vue/test-utils": "^2.4.11",
     "autoprefixer": "^10.5.2",

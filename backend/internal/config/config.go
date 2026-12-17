@@ -9,6 +9,7 @@ import (
 )
 
 type Config struct {
+	Host      string
 	Port      string
 	JWTSecret string
 	Database  DatabaseConfig
@@ -40,6 +41,7 @@ func Load() (*Config, error) {
 	}
 
 	cfg := &Config{
+		Host:      envOrDefault("HOST", ""),
 		Port:      envOrDefault("PORT", "8080"),
 		JWTSecret: jwtSecret,
 		Database: DatabaseConfig{

@@ -22,6 +22,7 @@ export default defineConfig(({ command }) => {
   // Keep test attributes when explicitly requested (for CI E2E against built assets).
   // Default behavior remains stripping in production build.
   const stripTestAttrs = command === 'build' && process.env.NA_STRIP_TEST_ATTRS !== '0'
+  const devHost = process.env.NA_DEV_HOST || 'localhost'
 
   return {
     plugins: [
@@ -34,7 +35,7 @@ export default defineConfig(({ command }) => {
       },
     },
     server: {
-      host: '0.0.0.0',
+      host: devHost,
       port: 5173,
       proxy: {
         '/api': {

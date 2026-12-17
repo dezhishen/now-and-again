@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -172,7 +173,7 @@ func (a *App) Run(ctx context.Context) error {
 	defer scheduler.Stop()
 
 	srv := &http.Server{
-		Addr:    fmt.Sprintf(":%s", a.cfg.Port),
+		Addr:    net.JoinHostPort(a.cfg.Host, a.cfg.Port),
 		Handler: a.Router,
 	}
 	errCh := make(chan error, 1)
