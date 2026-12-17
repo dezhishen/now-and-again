@@ -67,12 +67,12 @@ function submit() {
   <Teleport to="body">
     <div
       v-if="form"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      class="modal-overlay"
       data-testid="webhook-modal"
       @click.self="close"
     >
-      <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl p-6 w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto" v-esc="close">
-        <h3 class="text-lg font-semibold mb-4 dark:text-gray-200">
+      <div class="modal-panel max-w-lg" v-esc="close">
+        <h3 class="modal-title mb-4">
           {{ editing ? t('webhook.editTitle') : t('webhook.addTitle') }}
         </h3>
 
@@ -87,7 +87,7 @@ function submit() {
           @update:form="onFormUpdate"
         />
 
-        <div class="flex gap-2 justify-end mt-4">
+        <div class="modal-footer">
           <button type="button" class="btn-secondary text-sm" data-testid="webhook-cancel" :disabled="saving" @click="close">
             {{ t('webhook.cancel') }}
           </button>

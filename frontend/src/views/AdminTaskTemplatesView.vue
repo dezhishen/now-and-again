@@ -178,7 +178,7 @@ onMounted(() => { loadData() })
       <div v-else class="space-y-2">
         <div
           v-for="sub in subscriptions" :key="sub.id"
-          class="flex items-center justify-between bg-white dark:bg-gray-800 rounded-lg border border-gray-200 dark:border-gray-700 px-4 py-3"
+          class="list-card flex items-center justify-between gap-3"
         >
           <div class="flex-1 min-w-0">
             <div class="text-sm font-medium text-gray-700 dark:text-gray-200 truncate">{{ sub.name }}</div>
@@ -210,14 +210,14 @@ onMounted(() => { loadData() })
     </div>
 
     <!-- ── Subscription Form Modal ────────────────────────────── -->
-    <div v-if="showSubForm" class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" v-esc="() => showSubForm = false">
-      <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-md mx-4 p-6">
-        <h4 class="text-base font-semibold text-gray-900 dark:text-gray-100 mb-4">
+    <div v-if="showSubForm" class="modal-overlay" v-esc="() => showSubForm = false">
+      <div class="modal-panel max-w-md">
+        <h4 class="modal-title mb-4">
           {{ editingSub ? t('taskTemplate.subscription.edit') : t('taskTemplate.subscription.create') }}
         </h4>
         <div class="space-y-3">
           <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('taskTemplate.subscription.name') }}</label>
+            <label class="form-label">{{ t('taskTemplate.subscription.name') }}</label>
             <input
               v-model="subForm.name"
               :placeholder="t('taskTemplate.subscription.namePlaceholder')"
@@ -225,7 +225,7 @@ onMounted(() => { loadData() })
             />
           </div>
           <div>
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('taskTemplate.subscription.url') }}</label>
+            <label class="form-label">{{ t('taskTemplate.subscription.url') }}</label>
             <input
               v-model="subForm.url"
               :placeholder="t('taskTemplate.subscription.urlPlaceholder')"
@@ -237,11 +237,11 @@ onMounted(() => { loadData() })
             <span class="text-sm text-gray-700 dark:text-gray-300">{{ t('taskTemplate.subscription.autoRefresh') }}</span>
           </label>
           <div v-if="subForm.auto_refresh">
-            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">{{ t('taskTemplate.subscription.intervalHours') }}</label>
+            <label class="form-label">{{ t('taskTemplate.subscription.intervalHours') }}</label>
             <input v-model.number="subForm.refresh_interval_hours" type="number" min="1" class="input" />
           </div>
         </div>
-        <div class="flex justify-end gap-2 mt-4">
+        <div class="modal-footer">
           <button class="btn-secondary text-sm" @click="showSubForm = false">{{ t('confirm.cancel') }}</button>
           <button class="btn-primary text-sm" @click="handleSaveSub">{{ t('confirm.ok') }}</button>
         </div>

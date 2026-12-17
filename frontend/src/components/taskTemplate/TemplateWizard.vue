@@ -241,8 +241,8 @@ const stepModel = computed<Record<string, any>>(() => currentStepDef.value?.bind
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" v-esc="() => emit('close')">
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-2xl mx-4 max-h-[90vh] overflow-hidden flex flex-col">
+  <div class="modal-overlay" v-esc="() => emit('close')">
+    <div class="modal-panel max-w-2xl p-0 overflow-hidden flex flex-col max-h-[90vh]">
       <!-- Header -->
       <div class="px-6 pt-5 pb-0">
         <ErrorDisplay :error="error" @close="clearError" />

@@ -51,8 +51,8 @@ function handleCreate() {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" v-esc="() => emit('close')">
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-lg mx-4 p-6">
+  <div class="modal-overlay" v-esc="() => emit('close')">
+    <div class="modal-panel max-w-lg">
       <ErrorDisplay :error="error" @close="clearError" />
       <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100 mb-4">
         {{ template.name }}

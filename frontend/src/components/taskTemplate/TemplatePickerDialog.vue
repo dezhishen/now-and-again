@@ -153,8 +153,8 @@ function handleApply() {
 </script>
 
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50" v-esc="() => emit('close')">
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-4xl mx-4 max-h-[85vh] flex flex-col">
+  <div class="modal-overlay" v-esc="() => emit('close')">
+    <div class="modal-panel max-w-4xl p-0 overflow-hidden flex flex-col max-h-[85vh]">
       <!-- Header -->
       <div class="flex items-center justify-between px-4 py-3 border-b dark:border-gray-700 flex-shrink-0">
         <h3 class="font-bold dark:text-gray-200">

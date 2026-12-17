@@ -86,8 +86,8 @@ defineExpose({ open })
 
 <template>
   <Teleport to="body">
-    <div v-if="showLogs" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" v-esc="() => showLogs = false">
-      <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-[90vw] max-w-2xl max-h-[75vh] flex flex-col">
+    <div v-if="showLogs" class="modal-overlay" v-esc="() => showLogs = false">
+      <div class="modal-panel max-w-2xl p-0 overflow-hidden flex flex-col max-h-[75vh]">
         <div class="flex items-center justify-between px-4 py-3 border-b dark:border-gray-700 flex-shrink-0">
           <h3 class="font-bold dark:text-gray-200 truncate mr-2">📋 {{ logTaskName }}</h3>
           <div class="flex items-center gap-2 flex-shrink-0">

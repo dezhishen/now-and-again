@@ -293,8 +293,8 @@ defineExpose({ openCreate, openEdit, applyTemplate, close })
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" v-esc="close">
-      <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-[94vw] max-w-5xl h-[85vh] max-h-[760px] flex flex-col">
+    <div v-if="open" class="modal-overlay" v-esc="close">
+      <div class="modal-panel max-w-5xl p-0 overflow-hidden flex flex-col h-[85vh] max-h-[760px]">
         <div class="flex items-center justify-between px-5 py-3 border-b dark:border-gray-700">
           <h3 class="font-bold dark:text-gray-200 truncate min-w-0 mr-2" data-testid="task-modal-title" :title="editingTask ? taskName : t('taskKind.create')">
             {{ editingTask ? (taskName || t('taskCard.edit')) : t('taskKind.create') }}

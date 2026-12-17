@@ -174,7 +174,7 @@ async function deleteWebhook(webhook: Webhook) {
       <div
         v-for="webhook in webhooks"
         :key="webhook.id"
-        class="border border-gray-200 dark:border-gray-700 rounded-lg p-3"
+        class="list-card"
         data-testid="webhook-item"
       >
         <div class="flex items-start justify-between gap-2">

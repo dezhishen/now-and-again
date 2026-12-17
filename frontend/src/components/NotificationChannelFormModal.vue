@@ -126,12 +126,12 @@ function submit() {
   <Teleport to="body">
     <div
       v-if="form"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/40"
+      class="modal-overlay"
       data-testid="notification-channel-modal"
       @click.self="close"
     >
-      <div class="bg-white dark:bg-gray-800 rounded-xl shadow-xl p-6 w-full max-w-lg mx-4 max-h-[90vh] overflow-y-auto" v-esc="close">
-        <h3 class="text-lg font-semibold mb-4 dark:text-gray-200">
+      <div class="modal-panel max-w-lg" v-esc="close">
+        <h3 class="modal-title mb-4">
           {{ editing ? t('notificationChannel.editTitle') : t('notificationChannel.addTitle') }}
         </h3>
 
@@ -140,7 +140,7 @@ function submit() {
         </p>
 
         <!-- Plugin -->
-        <label class="block text-sm text-gray-500 dark:text-gray-400 mb-1">{{ t('notificationChannel.plugin') }}</label>
+        <label class="form-label">{{ t('notificationChannel.plugin') }}</label>
         <select
           :value="form.channel"
           class="input mb-1"
@@ -156,7 +156,7 @@ function submit() {
         <div v-else class="mb-3"></div>
 
         <!-- Name -->
-        <label class="block text-sm text-gray-500 dark:text-gray-400 mb-1">{{ t('notificationChannel.name') }}</label>
+        <label class="form-label">{{ t('notificationChannel.name') }}</label>
         <input
           :value="form.name"
           class="input mb-3"
@@ -192,7 +192,7 @@ function submit() {
               </label>
             </template>
             <template v-else>
-              <label class="block text-sm text-gray-500 dark:text-gray-400 mb-1">
+              <label class="form-label">
                 {{ field.label || field.key }}
                 <span v-if="field.required" class="text-danger">*</span>
               </label>
@@ -231,7 +231,7 @@ function submit() {
           </div>
         </div>
 
-        <div class="flex gap-2 justify-end">
+        <div class="modal-footer">
           <button type="button" class="btn-secondary text-sm" data-testid="notification-channel-cancel" :disabled="saving" @click="close">
             {{ t('notificationChannel.cancel') }}
           </button>

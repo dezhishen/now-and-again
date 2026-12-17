@@ -151,8 +151,8 @@ defineExpose({ scheduleSummary, subTaskOneLiner })
 
     <!-- Modal editor (works on draft snapshot) -->
     <Teleport to="body">
-      <div v-if="showModal" class="fixed inset-0 z-50 flex items-center justify-center bg-black/60" v-esc="() => showModal = false">
-        <div class="bg-white dark:bg-gray-800 rounded-xl shadow-2xl w-[90vw] max-w-lg max-h-[85vh] flex flex-col">
+      <div v-if="showModal" class="modal-overlay" v-esc="() => showModal = false">
+        <div class="modal-panel max-w-lg p-0 overflow-hidden flex flex-col max-h-[85vh]">
           <div class="flex items-center justify-between px-4 py-3 border-b dark:border-gray-700">
             <h3 class="font-bold dark:text-gray-200">📋 编辑子任务</h3>
             <button class="text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 text-lg" @click="cancel">✕</button>

@@ -127,7 +127,7 @@ function toggleExcluded(taskId: string) {
     </div>
 
     <div class="mb-3">
-      <label class="text-xs text-gray-400 block mb-1">{{ t('webhook.headers') }}</label>
+      <label class="form-label">{{ t('webhook.headers') }}</label>
       <textarea
         :value="form.headersText"
         data-testid="webhook-headers"
@@ -140,7 +140,7 @@ function toggleExcluded(taskId: string) {
     </div>
 
     <div class="mb-3">
-      <label class="text-xs text-gray-400 block mb-1">
+      <label class="form-label">
         {{ t('webhook.events') }}
         <span class="text-gray-400">· {{ t('webhook.eventsHint') }}</span>
       </label>
@@ -153,7 +153,7 @@ function toggleExcluded(taskId: string) {
     </div>
 
     <div v-if="showExcluded">
-      <label class="text-xs text-gray-400 block mb-1">{{ t('webhook.excludedTasks') }}</label>
+      <label class="form-label">{{ t('webhook.excludedTasks') }}</label>
       <p class="text-xs text-gray-400 mb-1">{{ t('webhook.excludedTasksHint') }}</p>
       <div v-if="tasks && tasks.length > 0" class="max-h-32 overflow-auto border border-gray-200 dark:border-gray-700 rounded p-2 space-y-1">
         <label v-for="task in tasks" :key="task.id" class="flex items-center gap-1.5 text-xs text-gray-600 dark:text-gray-300">

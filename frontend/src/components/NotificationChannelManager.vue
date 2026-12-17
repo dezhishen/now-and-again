@@ -187,7 +187,7 @@ const visibleChannels = computed(() => channels.value)
       <div
         v-for="channel in visibleChannels"
         :key="channel.id"
-        class="border border-gray-200 dark:border-gray-700 rounded-lg p-3"
+        class="list-card"
         data-testid="notification-channel-item"
       >
         <div class="flex items-start justify-between gap-2">

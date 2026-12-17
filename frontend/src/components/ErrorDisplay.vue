@@ -152,10 +152,10 @@ watch(() => props.error, (err) => {
   <!-- ── Dialog mode: modal overlay ── -->
   <div
     v-else-if="isDialog && error && showDialog"
-    class="fixed inset-0 z-50 flex items-center justify-center bg-black/50"
+    class="modal-overlay"
     @click.self="dismiss"
   >
-    <div class="bg-white dark:bg-gray-800 rounded-lg shadow-xl w-full max-w-md mx-4 p-6">
+    <div class="modal-panel max-w-md">
       <div class="flex items-start justify-between mb-3">
         <h4 class="text-base font-semibold" :class="textStrongClasses">
           {{ isErrorSeverity ? '服务器错误' : '操作提示' }}
