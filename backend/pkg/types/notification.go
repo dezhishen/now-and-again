@@ -34,10 +34,10 @@ type NotificationChannelPlugin struct {
 	ConfigSchema []NotificationConfigField `json:"config_schema"`
 }
 
-// NotificationChannel is a persisted, family-scoped channel instance.
+// NotificationChannel is a persisted, user-owned channel instance.
 type NotificationChannel struct {
 	ID        string         `json:"id"`
-	FamilyID  string         `json:"family_id"`
+	UserID    string         `json:"user_id"`
 	Name      string         `json:"name"`
 	Channel   string         `json:"channel"`
 	Enabled   bool           `json:"enabled"`
@@ -62,21 +62,32 @@ type NotificationChannelTestRequest struct {
 	Content string `json:"content"`
 }
 
-// NotificationSetting is a family-global (TaskID nil) or task-level setting.
+// NotificationQuietHours suppresses deliveries inside a local-time window.
+// Timezone is optional and falls back to UTC when empty. Windows may wrap
+// across midnight (for example 22:00-08:00).
+type NotificationQuietHours struct {
+	Enabled  bool   `json:"enabled"`
+	Start    string `json:"start,omitempty"`
+	End      string `json:"end,omitempty"`
+	Timezone string `json:"timezone,omitempty"`
+}
+
+// NotificationSetting is the notification preference of one user.
 type NotificationSetting struct {
-	ID         string    `json:"id"`
-	FamilyID   string    `json:"family_id"`
-	TaskID     *string   `json:"task_id,omitempty"`
-	Enabled    bool      `json:"enabled"`
-	ChannelIDs []string  `json:"channel_ids"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ID         string                 `json:"id"`
+	UserID     string                 `json:"user_id"`
+	Enabled    bool                   `json:"enabled"`
+	ChannelIDs []string               `json:"channel_ids"`
+	QuietHours NotificationQuietHours `json:"quiet_hours"`
+	CreatedAt  time.Time              `json:"created_at"`
+	UpdatedAt  time.Time              `json:"updated_at"`
 }
 
 // NotificationSettingInput is the save payload for notification settings.
 type NotificationSettingInput struct {
-	Enabled    bool     `json:"enabled"`
-	ChannelIDs []string `json:"channel_ids"`
+	Enabled    bool                   `json:"enabled"`
+	ChannelIDs []string               `json:"channel_ids"`
+	QuietHours NotificationQuietHours `json:"quiet_hours"`
 }
 
 // NotificationSendResult reports the outcome of sending to one channel instance.
@@ -101,6 +112,18 @@ func ParseJSONAnyMap(raw string) map[string]any {
 	return values
 }
 
+// ParseNotificationQuietHours decodes a quiet-hours JSON column into a value.
+func ParseNotificationQuietHours(raw string) NotificationQuietHours {
+	if raw == "" {
+		return NotificationQuietHours{}
+	}
+	var quietHours NotificationQuietHours
+	if err := json.Unmarshal([]byte(raw), &quietHours); err != nil {
+		return NotificationQuietHours{}
+	}
+	return quietHours
+}
+
 // NotificationChannelFromModel converts a persistence model to the API DTO.
 func NotificationChannelFromModel(m *model.NotificationChannelModel) *NotificationChannel {
 	if m == nil {
@@ -108,7 +131,7 @@ func NotificationChannelFromModel(m *model.NotificationChannelModel) *Notificati
 	}
 	return &NotificationChannel{
 		ID:        m.ID,
-		FamilyID:  m.FamilyID,
+		UserID:    m.UserID,
 		Name:      m.Name,
 		Channel:   m.Channel,
 		Enabled:   m.Enabled,
@@ -124,21 +147,16 @@ func NotificationSettingFromModel(m *model.NotificationSettingModel) *Notificati
 	if m == nil {
 		return nil
 	}
-	var taskID *string
-	if m.TaskID != nil {
-		v := *m.TaskID
-		taskID = &v
-	}
 	channelIDs := ParseJSONStringSlice(m.ChannelIDs)
 	if channelIDs == nil {
 		channelIDs = []string{}
 	}
 	return &NotificationSetting{
 		ID:         m.ID,
-		FamilyID:   m.FamilyID,
-		TaskID:     taskID,
+		UserID:     m.UserID,
 		Enabled:    m.Enabled,
 		ChannelIDs: channelIDs,
+		QuietHours: ParseNotificationQuietHours(m.QuietHours),
 		CreatedAt:  m.CreatedAt,
 		UpdatedAt:  m.UpdatedAt,
 	}

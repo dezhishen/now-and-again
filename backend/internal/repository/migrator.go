@@ -103,6 +103,11 @@ func defaultMigrations() []Migration {
 			Name:    "notification_policies",
 			Up:      migrateV6NotificationPolicies,
 		},
+		{
+			Version: 7,
+			Name:    "personal_notification_channels_and_settings",
+			Up:      migrateV7PersonalNotifications,
+		},
 	}
 }
 

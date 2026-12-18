@@ -41,7 +41,7 @@ const plugins = [emailPlugin, webhookPlugin]
 
 const apiChannel: NotificationChannel = {
   id: 'c1',
-  family_id: 'f1',
+  user_id: 'u1',
   name: 'family-email',
   channel: 'email',
   enabled: true,
@@ -140,7 +140,7 @@ describe('useNotificationChannelForm', () => {
       sort_order: 2,
     })
     expect('id' in input).toBe(false)
-    expect('family_id' in input).toBe(false)
+    expect('user_id' in input).toBe(false)
 
     const emptyNumber = createNotificationChannelForm('email', plugins)
     emptyNumber.config.smtp_host = 'smtp.example.com'

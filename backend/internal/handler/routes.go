@@ -87,6 +87,16 @@ func RegisterRoutes(d RouteDeps) {
 	auth.GET("/api/users/me/api-keys", h.ApiKey.List)
 	auth.DELETE("/api/users/me/api-keys/:key_id", h.ApiKey.Revoke)
 
+	// Personal notifications (channel instances and settings belong to the user)
+	auth.GET("/api/notification-channel-plugins", notificationHandler.ListChannelPlugins)
+	auth.GET("/api/users/me/notification-channels", notificationHandler.ListChannels)
+	auth.POST("/api/users/me/notification-channels", notificationHandler.CreateChannel)
+	auth.PUT("/api/users/me/notification-channels/:channel_id", notificationHandler.UpdateChannel)
+	auth.DELETE("/api/users/me/notification-channels/:channel_id", notificationHandler.DeleteChannel)
+	auth.POST("/api/users/me/notification-channels/:channel_id/test", notificationHandler.TestChannel)
+	auth.GET("/api/users/me/notification-settings", notificationHandler.GetSetting)
+	auth.PUT("/api/users/me/notification-settings", notificationHandler.PutSetting)
+
 	// ── Family-scoped (requires X-Family-Id header) ─────────────
 
 	// Members
@@ -136,22 +146,6 @@ func RegisterRoutes(d RouteDeps) {
 	familyAuth.PUT("/api/family-webhooks", webhookHandler.ReplaceFamily)
 	familyAuth.GET("/api/tasks/:task_id/webhooks", webhookHandler.ListTask)
 	familyAuth.PUT("/api/tasks/:task_id/webhooks", webhookHandler.ReplaceTask)
-
-	// Notifications
-	familyAuth.GET("/api/notification-channel-plugins", notificationHandler.ListChannelPlugins)
-	familyAuth.GET("/api/notification-channels", notificationHandler.ListChannels)
-	familyAuth.POST("/api/notification-channels", notificationHandler.CreateChannel)
-	familyAuth.PUT("/api/notification-channels/:channel_id", notificationHandler.UpdateChannel)
-	familyAuth.DELETE("/api/notification-channels/:channel_id", notificationHandler.DeleteChannel)
-	familyAuth.POST("/api/notification-channels/:channel_id/test", notificationHandler.TestChannel)
-	familyAuth.GET("/api/notification-settings", notificationHandler.GetFamilySetting)
-	familyAuth.PUT("/api/notification-settings", notificationHandler.PutFamilySetting)
-	familyAuth.GET("/api/tasks/:task_id/notification-settings", notificationHandler.GetTaskSetting)
-	familyAuth.PUT("/api/tasks/:task_id/notification-settings", notificationHandler.PutTaskSetting)
-	familyAuth.DELETE("/api/tasks/:task_id/notification-settings", notificationHandler.DeleteTaskSetting)
-	familyAuth.GET("/api/notification-policies", notificationHandler.ListPolicies)
-	familyAuth.PUT("/api/notification-policies", notificationHandler.PutPolicy)
-	familyAuth.DELETE("/api/notification-policies/:policy_id", notificationHandler.DeletePolicy)
 
 	// Task Logs
 	familyAuth.GET("/api/tasks/:task_id/logs", logHandler.ListLogs)

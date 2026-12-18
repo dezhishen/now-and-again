@@ -415,7 +415,7 @@ export interface NotificationChannelPlugin {
 
 export interface NotificationChannel {
   id: string
-  family_id: string
+  user_id: string
   name: string
   channel: string
   enabled: boolean
@@ -446,12 +446,19 @@ export interface NotificationSendResult {
   error?: string
 }
 
+export interface NotificationQuietHours {
+  enabled: boolean
+  start?: string
+  end?: string
+  timezone?: string
+}
+
 export interface NotificationSetting {
   id: string
-  family_id: string
-  task_id?: string | null
+  user_id: string
   enabled: boolean
   channel_ids: string[]
+  quiet_hours: NotificationQuietHours
   created_at?: string
   updated_at?: string
 }
@@ -459,4 +466,5 @@ export interface NotificationSetting {
 export interface NotificationSettingInput {
   enabled: boolean
   channel_ids: string[]
+  quiet_hours: NotificationQuietHours
 }

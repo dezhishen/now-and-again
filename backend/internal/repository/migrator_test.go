@@ -40,11 +40,11 @@ func TestRunMigrations_FreshDatabase(t *testing.T) {
 	if report.FromVersion != 0 {
 		t.Errorf("FromVersion = %d, want 0", report.FromVersion)
 	}
-	if report.ToVersion != 6 {
-		t.Errorf("ToVersion = %d, want 6", report.ToVersion)
+	if report.ToVersion != 7 {
+		t.Errorf("ToVersion = %d, want 7", report.ToVersion)
 	}
-	if len(report.Applied) != 6 {
-		t.Errorf("Applied = %d migrations, want 6", len(report.Applied))
+	if len(report.Applied) != 7 {
+		t.Errorf("Applied = %d migrations, want 7", len(report.Applied))
 	}
 	if report.BackupPath != "" {
 		t.Errorf("fresh database should not create a backup, got %s", report.BackupPath)
@@ -57,7 +57,7 @@ func TestRunMigrations_FreshDatabase(t *testing.T) {
 	if err := db.Order("version ASC").Find(&records).Error; err != nil {
 		t.Fatalf("load schema_migrations: %v", err)
 	}
-	if len(records) != 6 || records[0].Version != 1 || records[0].Name != "baseline_schema" || records[1].Version != 2 || records[2].Version != 3 || records[3].Version != 4 || records[4].Version != 5 || records[5].Version != 6 {
+	if len(records) != 7 || records[0].Version != 1 || records[0].Name != "baseline_schema" || records[1].Version != 2 || records[2].Version != 3 || records[3].Version != 4 || records[4].Version != 5 || records[5].Version != 6 || records[6].Version != 7 {
 		t.Errorf("unexpected schema_migrations rows: %+v", records)
 	}
 
@@ -66,7 +66,7 @@ func TestRunMigrations_FreshDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second RunMigrations: %v", err)
 	}
-	if len(report2.Applied) != 0 || report2.ToVersion != 6 || report2.BackupPath != "" {
+	if len(report2.Applied) != 0 || report2.ToVersion != 7 || report2.BackupPath != "" {
 		t.Errorf("second run should be no-op, got %+v", report2)
 	}
 }
@@ -99,7 +99,7 @@ func TestRunMigrations_LegacyUnversionedDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunMigrations on legacy db: %v", err)
 	}
-	if report.FromVersion != 0 || report.ToVersion != 6 || len(report.Applied) != 6 {
+	if report.FromVersion != 0 || report.ToVersion != 7 || len(report.Applied) != 7 {
 		t.Errorf("unexpected report: %+v", report)
 	}
 	if report.BackupPath == "" {
@@ -141,8 +141,8 @@ func TestRunMigrations_LegacyUnversionedDatabase(t *testing.T) {
 	}
 	var records []SchemaMigration
 	db.Order("version ASC").Find(&records)
-	if len(records) != 6 || records[0].Version != 1 || records[1].Version != 2 || records[2].Version != 3 || records[3].Version != 4 || records[4].Version != 5 || records[5].Version != 6 {
-		t.Errorf("versions 1-6 should be recorded, got %+v", records)
+	if len(records) != 7 || records[0].Version != 1 || records[1].Version != 2 || records[2].Version != 3 || records[3].Version != 4 || records[4].Version != 5 || records[5].Version != 6 || records[6].Version != 7 {
+		t.Errorf("versions 1-7 should be recorded, got %+v", records)
 	}
 }
 

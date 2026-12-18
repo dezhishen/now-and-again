@@ -8,6 +8,8 @@ import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PageContainer from '@/components/PageContainer.vue'
+import NotificationChannelManager from '@/components/NotificationChannelManager.vue'
+import NotificationSettingEditor from '@/components/NotificationSettingEditor.vue'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 
 const { t } = useI18n()
@@ -147,6 +149,17 @@ async function submitPassword() {
         <button class="btn-secondary" @click="openPwdDialog">
           {{ t('profile.changePassword') }}
         </button>
+      </div>
+
+      <div class="card mt-6 space-y-6">
+        <div>
+          <h2 class="text-sm font-semibold text-gray-700 dark:text-gray-200">{{ t('profile.notificationSettings') }}</h2>
+          <p class="text-xs text-gray-400 mt-1">{{ t('profile.notificationSettingsHint') }}</p>
+        </div>
+        <NotificationChannelManager />
+        <div class="border-t border-gray-100 dark:border-gray-700 pt-5">
+          <NotificationSettingEditor />
+        </div>
       </div>
     </template>
 

@@ -100,7 +100,7 @@ func New(cfg *config.Config) (*App, error) {
 	icsSvc := service.NewIcsService(icsRepo, taskRepo, apiKeyRepo, userRepo, familyRepo)
 	calendarSvc := service.NewCalendarService(taskRepo, familyRepo)
 	webhookSvc := service.NewWebhookService(webhookRepo, taskRepo, familyRepo)
-	notificationSvc := service.NewNotificationService(notificationRepo, taskRepo, familyRepo)
+	notificationSvc := service.NewNotificationService(notificationRepo)
 	taskTemplateSvc := service.NewTaskTemplateService(taskTemplateRepo)
 
 	// Set data dir for builtin provider (admins can place custom .yaml in ${DATA_DIR}/templates/)

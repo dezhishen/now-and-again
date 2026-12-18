@@ -26,9 +26,8 @@
 | `task_logs` | 操作日志 | task_id, todo_id, status, message, log_type, operator_id |
 | `webhooks` | Webhook 配置 | family_id, task_id(NULL=家庭全局), name, enabled, url, method, headers, timeout_seconds, events, excluded_task_ids, sort_order |
 | `hook_logs` | Hook 执行日志 | family_id, task_id, todo_id, event, hook_name, runner, status, error, duration_ms |
-| `notification_channels` | 通知渠道实例 | family_id, name, channel, enabled, config, sort_order |
-| `notification_settings` | 通知设置 | family_id, task_id(NULL=家庭全局), enabled, channel_ids |
-| `notification_policies` | 通知策略（v6） | family_id, scope_type, scope_id, event, enabled, channel_ids, audience, lookahead_hours, include_overdue, send_times, quiet_hours, sort_order |
+| `notification_channels` | 通知渠道实例（个人级） | user_id, name, channel, enabled, config, sort_order |
+| `notification_settings` | 通知设置（个人级） | user_id(唯一), enabled, channel_ids, quiet_hours |
 | `chain_steps` | 任务链步骤 | task_id(root), sort_order, name, kind, group_id, location_id, child_task_id |
 | `check_items` | 巡检检查项 | task_id, name, sort_order |
 | `check_item_branches` | 检查项分支 | check_item_id, name, create_todo, branch_task_id, sort_order |
@@ -50,8 +49,8 @@
 | `api_key_models` | UNIQUE(key_hash), UNIQUE(key_prefix) |
 | `tasks` | (is_root, family_id), family_id, group_id, location_id, parent_task_id, scheduled_at |
 | `webhooks` | family_id, task_id |
-| `notification_channels` | family_id, channel |
-| `notification_settings` | family_id, task_id |
+| `notification_channels` | user_id, channel |
+| `notification_settings` | UNIQUE(user_id) |
 | `locations` | family_id, floor_plan_id |
 | `task_templates` | UNIQUE(family_id, provider_code, template_code) |
 | `task_template_subscriptions` | (family_id, provider_code) |
@@ -107,13 +106,15 @@
 
 ## 通知渠道与设置
 
-通知模块由迁移 v5 `notification_channels_and_settings` 引入，包含渠道实例与通知设置两张表。渠道配置字段由 `pkg/notification` 渠道插件 Schema 动态定义，服务层不硬编码具体渠道类型。
+通知模块由迁移 v5 引入家庭级渠道/设置；迁移 v7 改为**个人（用户）级**并重建两张表，同时删除历史上由 v6 创建的 `notification_policies` 表（策略/受众暂时搁置）。**升级到 v7 会清空旧的家庭级通知渠道与设置数据。**
+
+渠道配置字段由 `pkg/notification` 渠道插件 Schema 动态定义，服务层不硬编码具体渠道类型。
 
 ### notification_channels
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `family_id` | char(36) | 所属家庭 |
+| `user_id` | char(36) | 所属用户 |
 | `name` | varchar(128) | 渠道实例展示名称（空则使用插件显示名） |
 | `channel` | varchar(64) | 渠道插件标识（如 `email`） |
 | `enabled` | bool | 是否启用 |
@@ -124,30 +125,12 @@
 
 | 字段 | 类型 | 说明 |
 |------|------|------|
-| `family_id` | char(36) | 所属家庭 |
-| `task_id` | char(36) nullable | NULL=家庭全局默认；非 NULL=任务级覆盖 |
+| `user_id` | char(36) | 所属用户（唯一） |
 | `enabled` | bool | 是否启用通知 |
-| `channel_ids` | text | JSON 字符串数组，引用 `notification_channels.id` |
+| `channel_ids` | text | JSON 字符串数组，引用当前用户的 `notification_channels.id` |
+| `quiet_hours` | text | JSON `{enabled, start, end, timezone}`，免打扰时段 |
 
-解析顺序：任务级设置存在时使用任务级（即使 `enabled=false` 也覆盖全局）→ 否则回退家庭全局设置。`Send` 按有效设置逐个渠道发送并收集结果，单个渠道失败不阻断其他渠道。
-
-### notification_policies（迁移 v6）
-
-| 字段 | 类型 | 说明 |
-|------|------|------|
-| `family_id` | char(36) | 所属家庭 |
-| `scope_type` / `scope_id` | varchar(16) / char(36) | 作用域 `family` / `group` / `task`；family 的 `scope_id` 为空 |
-| `event` | varchar(64) | 通知事件：`todo.created`、`todo.completed`、`todo.skipped`、`todo.interrupted`、`todo.due_soon`、`todo.overdue`、`digest` |
-| `enabled` | bool | 是否启用该策略 |
-| `channel_ids` | text | JSON 字符串数组，引用 `notification_channels.id` |
-| `audience` | text | JSON `{type, user_ids}`，`type` 支持 `family` / `group` / `creator` / `assignee` / `users` |
-| `lookahead_hours` | int | 摘要/临期提前窗口（1–168，默认 24） |
-| `include_overdue` | bool | 摘要是否包含逾期待办 |
-| `send_times` | text | JSON 数组 `HH:MM`，仅 `digest` 策略使用且至少一条 |
-| `quiet_hours` | text | JSON `{enabled, start, end, timezone}`，免打扰时段；时区为空回退家庭时区，支持跨午夜 |
-| `sort_order` | int | 列表顺序 |
-
-唯一索引：`(family_id, scope_type, scope_id, event)`。解析顺序：`task > group > family`（disabled 同样覆盖上层）；无策略时回退 `notification_settings`。命中 `quiet_hours` 时段时静默不投递。
+通知设置按用户解析；`Send` 在设置启用时逐个渠道发送并收集结果，单个渠道失败不阻断其他渠道。`quiet_hours.enabled=true` 时必须提供合法的 `start`/`end` 且两者不同；时区为空回退 UTC；窗口按本地时间半开区间 `[start, end)` 计算，支持跨午夜（如 `22:00-08:00`），命中窗口时静默跳过投递。
 
 ## 插件表
 

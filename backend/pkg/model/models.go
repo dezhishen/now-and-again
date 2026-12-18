@@ -315,7 +315,7 @@ func (WebhookModel) TableName() string { return "webhooks" }
 // Channel identifies the channel plugin (e.g. "email"); Config is plugin-defined JSON.
 type NotificationChannelModel struct {
 	BaseModel
-	FamilyID  string `gorm:"index;type:char(36);not null"`
+	UserID    string `gorm:"index;type:char(36);not null"`
 	Name      string `gorm:"size:128;not null"`
 	Channel   string `gorm:"index;size:64;not null"`
 	Enabled   bool   `gorm:"not null;default:false"`
@@ -325,37 +325,16 @@ type NotificationChannelModel struct {
 
 func (NotificationChannelModel) TableName() string { return "notification_channels" }
 
-// NotificationSettingModel stores notification routing settings. TaskID is nil
-// for the family-level default and non-nil for a task-level override.
+// NotificationSettingModel stores one user's notification preferences.
 type NotificationSettingModel struct {
 	BaseModel
-	FamilyID   string  `gorm:"index;type:char(36);not null"`
-	TaskID     *string `gorm:"index;type:char(36)"`
-	Enabled    bool    `gorm:"not null;default:false"`
-	ChannelIDs string  `gorm:"type:text"` // JSON array of notification_channels.id
+	UserID     string `gorm:"uniqueIndex;type:char(36);not null"`
+	Enabled    bool   `gorm:"not null;default:false"`
+	ChannelIDs string `gorm:"type:text"` // JSON array of notification_channels.id
+	QuietHours string `gorm:"type:text"` // JSON NotificationQuietHours
 }
 
 func (NotificationSettingModel) TableName() string { return "notification_settings" }
-
-// NotificationPolicyModel stores one notification policy rule scoped to a
-// family, group, or task. ScopeID is empty for family-scope policies.
-type NotificationPolicyModel struct {
-	BaseModel
-	FamilyID       string `gorm:"uniqueIndex:idx_notification_policy_scope,priority:1;index;type:char(36);not null"`
-	ScopeType      string `gorm:"uniqueIndex:idx_notification_policy_scope,priority:2;size:16;not null;default:family"`
-	ScopeID        string `gorm:"uniqueIndex:idx_notification_policy_scope,priority:3;type:char(36);not null;default:''"`
-	Event          string `gorm:"uniqueIndex:idx_notification_policy_scope,priority:4;size:64;not null"`
-	Enabled        bool   `gorm:"not null;default:false"`
-	ChannelIDs     string `gorm:"type:text"` // JSON array of notification_channels.id
-	Audience       string `gorm:"type:text"` // JSON NotificationAudience
-	LookaheadHours int    `gorm:"not null;default:24"`
-	IncludeOverdue bool   `gorm:"not null;default:true"`
-	SendTimes      string `gorm:"type:text"` // JSON array of HH:MM
-	QuietHours     string `gorm:"type:text"` // JSON NotificationQuietHours
-	SortOrder      int    `gorm:"not null;default:0"`
-}
-
-func (NotificationPolicyModel) TableName() string { return "notification_policies" }
 
 // ─── ICS Feed ────────────────────────────────────────────────────
 

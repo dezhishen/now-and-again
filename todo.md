@@ -123,7 +123,9 @@
 
 ---
 
-# 通知模块设计 TODO（独立模块，暂不接入任务体系）
+# 通知模块设计 TODO（v1，历史记录）
+
+> **状态：已被 v3 个人级设计取代**（渠道与设置改为用户级，移除任务/家庭通知配置入口）；v5 家庭表由 v7 迁移重建为个人级表，v6 策略/受众暂缓并从代码移除。以下保留为设计历史。
 
 > 范围：先完成通知模块本身的设计与开发（渠道插件框架、渠道配置入库、全局/任务级通知设置、发送能力与 API）；**暂不接入任务/待办事件生命周期，也不修改任务体系触发逻辑**。
 
@@ -224,7 +226,9 @@
 
 ---
 
-# 通知策略与受众设计（v2）
+# 通知策略与受众设计（v2，暂缓/已移除）
+
+> **状态：暂缓**。当前代码已移除 `notification_policies` 模型/仓储/服务/路由/契约与测试；迁移 v6 仅保留历史表结构以维持版本连续性，v7 会删除该表。以下保留为后续策略/受众设计参考。
 
 > 目标：补齐通知的“策略层”和“受众层”，让通知模块只负责投递，业务调用方决定何时触发和消息内容。
 
@@ -310,3 +314,51 @@
 - [x] `notification.Message` 增加 `Recipients`，邮箱插件支持受众覆盖收件人。
 - [x] 补充后端测试并更新迁移版本相关测试，运行后端全量测试与构建。
 - [x] 更新架构/API/feature 文档。
+
+---
+
+# 通知模块设计（v3，个人级，当前实现）
+
+## 范围与约束
+
+- 渠道与通知设置均为**个人（用户）级**；个人中心 `/profile` 提供渠道管理、启用/渠道选择与免打扰时段配置。
+- 移除任务级通知设置入口（任务表单）与家庭级通知配置入口（家庭设置页通知 Tab）；家庭设置仅保留家庭 Webhook。
+- 通知策略/受众/摘要窗口本轮暂缓（后续可基于个人设置扩展）。
+- 渠道仍为插件化能力：公共包 `backend/pkg/notification` 定义 `Channel` 与注册表；新增渠道只需实现插件并在 `pkg/notification/builtin/` 空白导入，核心服务不硬编码渠道类型。
+
+## 数据模型（迁移 v7）
+
+- `notification_channels`：`user_id`、`name`、`channel`、`enabled`、`config`、`sort_order`；索引 `user_id`、`channel`。
+- `notification_settings`：`user_id`（唯一）、`enabled`、`channel_ids`（JSON 字符串数组）、`quiet_hours`（JSON `{enabled,start,end,timezone}`）。
+- v7 迁移删除旧表 `notification_channels`、`notification_settings`、`notification_policies` 并重建个人级表；旧家庭级通知数据会清空。
+- `quiet_hours`：`enabled=true` 时 `start`/`end` 必填且必须不同；`timezone` 为空回退 UTC；窗口按本地时间半开区间 `[start,end)`，支持跨午夜（如 `22:00-08:00`）。
+
+## API（均需登录，无家庭上下文）
+
+- `GET /api/notification-channel-plugins`：列出渠道插件及配置 Schema。
+- `GET /api/users/me/notification-channels` / `POST /api/users/me/notification-channels`：列出/创建当前用户渠道实例。
+- `PUT /api/users/me/notification-channels/:channel_id` / `DELETE /api/users/me/notification-channels/:channel_id`：更新/删除当前用户渠道实例。
+- `POST /api/users/me/notification-channels/:channel_id/test`：发送测试通知。
+- `GET /api/users/me/notification-settings` / `PUT /api/users/me/notification-settings`：读取/保存当前用户通知设置（无记录返回 disabled 默认值）。
+
+## 服务行为
+
+- 渠道 CRUD 按当前用户隔离，跨用户资源返回 NotFound；插件不存在/配置不合法返回校验错误；空名称默认使用插件显示名。
+- 设置保存校验渠道 ID 归属当前用户并去重；`GetSetting` 无记录返回默认值；`PutSetting` 为按用户 upsert。
+- `ResolveSetting(userID)` 返回当前用户设置；`Send(ctx, userID, message)` 在设置启用时逐个启用渠道发送，收集结果，单渠道失败不阻断其他渠道；处于免打扰时段静默跳过。
+- `TestChannel` 直接按渠道配置调用对应插件发送测试消息。
+- 邮箱插件配置校验规则：host 非空；port 1..65535；from 为合法邮箱；to 逗号/分号/空白分隔且至少一个合法邮箱；username/password 需成对提供或都为空。
+
+## 前端
+
+- [x] 个人中心集成 `NotificationChannelManager`（按插件 Schema 动态渲染配置表单、测试发送）与 `NotificationSettingEditor`（启用开关、渠道勾选、免打扰开关/开始/结束/时区）。
+- [x] 移除任务表单通知设置与家庭设置页通知配置入口。
+- [x] 类型、中英文 i18n、前端单测同步更新。
+
+## 后端实现 TODO
+
+- [x] 重写个人级类型/模型/仓储/服务；删除策略模型、仓储、服务、契约与路由。
+- [x] 渠道/设置 API 迁到 `/api/users/me/...`，契约精简为 `GetSetting`/`PutSetting`。
+- [x] 新增 v7 迁移重建个人级表并删除策略表；更新迁移测试期望至 v7。
+- [x] 重写仓储/服务/Handler/契约测试，覆盖用户隔离、配置校验、渠道去重、免打扰边界与 UTC 回退、发送失败隔离。
+- [x] 更新数据库/架构/特性/路线图文档并运行后端全量测试。

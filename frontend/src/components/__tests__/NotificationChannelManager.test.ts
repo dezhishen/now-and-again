@@ -45,8 +45,8 @@ const plugins: NotificationChannelPlugin[] = [
 const channels: NotificationChannel[] = [
   {
     id: 'c1',
-    family_id: 'f1',
-    name: 'family-email',
+    user_id: 'u1',
+    name: 'personal-email',
     channel: 'email',
     enabled: true,
     config: {
@@ -74,7 +74,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   apiMock.get.mockImplementation((path: string) => {
     if (path === '/notification-channel-plugins') return Promise.resolve(plugins)
-    if (path === '/notification-channels') return Promise.resolve(channels)
+    if (path === '/users/me/notification-channels') return Promise.resolve(channels)
     return Promise.resolve([])
   })
   apiMock.post.mockResolvedValue({ success: true })
@@ -87,8 +87,8 @@ describe('NotificationChannelManager', () => {
     const wrapper = mountManager()
     await flushPromises()
     expect(apiMock.get).toHaveBeenCalledWith('/notification-channel-plugins')
-    expect(apiMock.get).toHaveBeenCalledWith('/notification-channels')
-    expect(wrapper.text()).toContain('family-email')
+    expect(apiMock.get).toHaveBeenCalledWith('/users/me/notification-channels')
+    expect(wrapper.text()).toContain('personal-email')
     expect(wrapper.text()).toContain('邮件')
     expect(wrapper.text()).toContain('SMTP 服务器: smtp.example.com')
     expect(wrapper.text()).not.toContain('secret')
@@ -101,7 +101,7 @@ describe('NotificationChannelManager', () => {
     await flushPromises()
     await wrapper.get('[data-testid="notification-channel-test"]').trigger('click')
     await flushPromises()
-    expect(apiMock.post).toHaveBeenCalledWith('/notification-channels/c1/test', {})
+    expect(apiMock.post).toHaveBeenCalledWith('/users/me/notification-channels/c1/test', {})
   })
 
   it('creates a channel from the dynamic schema modal', async () => {
@@ -118,7 +118,7 @@ describe('NotificationChannelManager', () => {
     await wrapper.get('[data-testid="notification-channel-save"]').trigger('click')
     await flushPromises()
 
-    expect(apiMock.post).toHaveBeenCalledWith('/notification-channels', expect.objectContaining({
+    expect(apiMock.post).toHaveBeenCalledWith('/users/me/notification-channels', expect.objectContaining({
       name: 'secondary-email',
       channel: 'email',
       enabled: true,

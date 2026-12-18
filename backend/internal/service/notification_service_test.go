@@ -6,13 +6,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/dezhishen/now-and-again/backend/internal/apperr"
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
-	"github.com/dezhishen/now-and-again/backend/pkg/model"
 	"github.com/dezhishen/now-and-again/backend/pkg/notification"
 	"github.com/dezhishen/now-and-again/backend/pkg/types"
 )
@@ -77,44 +77,12 @@ func registerNotificationFake(t *testing.T, f *fakeNotificationPlugin) *fakeNoti
 	return f
 }
 
-func newNotificationTestEnv(t *testing.T) (*NotificationService, *repository.NotificationRepo, *repository.TaskRepo, *gorm.DB) {
+func newNotificationTestEnv(t *testing.T) (*NotificationService, *repository.NotificationRepo, *gorm.DB) {
 	t.Helper()
 	db := newScopeTestDB(t)
 	repo := repository.NewNotificationRepo(db)
-	taskRepo := repository.NewTaskRepo(db)
-	familyRepo := repository.NewFamilyRepo(db)
-	svc := NewNotificationService(repo, taskRepo, familyRepo)
-	return svc, repo, taskRepo, db
-}
-
-func seedNotificationFamily(t *testing.T, db *gorm.DB, familyID, userID, role string) {
-	t.Helper()
-	var familyCount int64
-	if err := db.Model(&model.FamilyModel{}).Where("id = ?", familyID).Count(&familyCount).Error; err != nil {
-		t.Fatalf("count family: %v", err)
-	}
-	if familyCount == 0 {
-		fam := &model.FamilyModel{
-			BaseModel:  model.BaseModel{ID: familyID},
-			Name:       "fam-" + familyID[:8],
-			InviteCode: "inv-" + uuid.NewString()[:8],
-			CreatedBy:  userID,
-			Timezone:   "UTC",
-		}
-		if err := db.Create(fam).Error; err != nil {
-			t.Fatalf("create family: %v", err)
-		}
-	}
-	member := &model.FamilyMemberModel{
-		BaseModel: model.BaseModel{ID: uuid.NewString()},
-		FamilyID:  familyID,
-		UserID:    userID,
-		Role:      role,
-		Status:    "active",
-	}
-	if err := db.Create(member).Error; err != nil {
-		t.Fatalf("create member: %v", err)
-	}
+	svc := NewNotificationService(repo)
+	return svc, repo, db
 }
 
 func validNotificationChannelInput(pluginName string) types.NotificationChannelInput {
@@ -136,9 +104,15 @@ func assertAppErrKind(t *testing.T, err error, kind apperr.Kind) {
 	}
 }
 
+func resetFakeNotificationCalls(plugin *fakeNotificationPlugin) {
+	plugin.mu.Lock()
+	plugin.calls = nil
+	plugin.mu.Unlock()
+}
+
 func TestNotificationService_ChannelPluginsAndBuiltinEmail(t *testing.T) {
-	svc, _, _, _ := newNotificationTestEnv(t)
-	ctx := ctxWithUserFamily(uuid.NewString(), uuid.NewString())
+	svc, _, _ := newNotificationTestEnv(t)
+	ctx := ctxWithUser(uuid.NewString())
 
 	plugins := svc.ListChannelPlugins(ctx)
 	if len(plugins) == 0 {
@@ -168,48 +142,37 @@ func TestNotificationService_ChannelPluginsAndBuiltinEmail(t *testing.T) {
 	}
 }
 
-func TestNotificationService_ChannelCRUDAndPermissions(t *testing.T) {
-	svc, repo, _, db := newNotificationTestEnv(t)
+func TestNotificationService_ChannelCRUDAndUserIsolation(t *testing.T) {
+	svc, repo, _ := newNotificationTestEnv(t)
 	plugin := registerNotificationFake(t, &fakeNotificationPlugin{})
-	famID := uuid.NewString()
-	ownerID := uuid.NewString()
-	memberID := uuid.NewString()
-	adminID := uuid.NewString()
-	seedNotificationFamily(t, db, famID, ownerID, "owner")
-	seedNotificationFamily(t, db, famID, memberID, "member")
-	seedNotificationFamily(t, db, famID, adminID, "admin")
-	otherFamID := uuid.NewString()
-	otherOwnerID := uuid.NewString()
-	seedNotificationFamily(t, db, otherFamID, otherOwnerID, "owner")
+	userA := uuid.NewString()
+	userB := uuid.NewString()
+	ctxA := ctxWithUser(userA)
+	ctxB := ctxWithUser(userB)
 
-	ownerCtx := ctxWithUserFamily(ownerID, famID)
-	memberCtx := ctxWithUserFamily(memberID, famID)
-	adminCtx := ctxWithUserFamily(adminID, famID)
-	otherCtx := ctxWithUserFamily(otherOwnerID, otherFamID)
-
-	if _, err := svc.CreateChannel(memberCtx, validNotificationChannelInput(plugin.name)); err == nil {
-		t.Fatal("member should not create channels")
+	if _, err := svc.CreateChannel(ctxWithUser(""), validNotificationChannelInput(plugin.name)); err == nil {
+		t.Fatal("anonymous user should not create channels")
 	} else {
-		assertAppErrKind(t, err, apperr.KindForbidden)
+		assertAppErrKind(t, err, apperr.KindUnauthorized)
 	}
-	if _, err := svc.CreateChannel(ownerCtx, validNotificationChannelInput("missing-"+uuid.NewString())); err == nil {
+	if _, err := svc.CreateChannel(ctxA, validNotificationChannelInput("missing-"+uuid.NewString())); err == nil {
 		t.Fatal("unknown plugin should fail validation")
 	} else {
 		assertAppErrKind(t, err, apperr.KindValidation)
 	}
 	badConfig := validNotificationChannelInput(plugin.name)
 	badConfig.Config = map[string]any{}
-	if _, err := svc.CreateChannel(ownerCtx, badConfig); err == nil {
+	if _, err := svc.CreateChannel(ctxA, badConfig); err == nil {
 		t.Fatal("plugin validation failure should fail")
 	} else {
 		assertAppErrKind(t, err, apperr.KindValidation)
 	}
 
-	created, err := svc.CreateChannel(ownerCtx, validNotificationChannelInput(plugin.name))
+	created, err := svc.CreateChannel(ctxA, validNotificationChannelInput(plugin.name))
 	if err != nil {
 		t.Fatalf("CreateChannel: %v", err)
 	}
-	if created.ID == "" || created.FamilyID != famID || created.Channel != plugin.name || !created.Enabled {
+	if created.ID == "" || created.UserID != userA || created.Channel != plugin.name || !created.Enabled {
 		t.Fatalf("created channel = %+v", created)
 	}
 	if created.Name != plugin.display {
@@ -222,232 +185,180 @@ func TestNotificationService_ChannelCRUDAndPermissions(t *testing.T) {
 	secondInput := validNotificationChannelInput(plugin.name)
 	secondInput.Name = "second"
 	secondInput.SortOrder = 2
-	second, err := svc.CreateChannel(ownerCtx, secondInput)
+	second, err := svc.CreateChannel(ctxA, secondInput)
 	if err != nil {
 		t.Fatalf("CreateChannel second: %v", err)
 	}
-	if _, err := svc.CreateChannel(memberCtx, validNotificationChannelInput(plugin.name)); err == nil {
-		t.Fatal("member create should stay forbidden")
-	}
-	if _, err := svc.ListChannels(memberCtx); err == nil {
-		t.Fatal("member should not list channels")
-	} else {
-		assertAppErrKind(t, err, apperr.KindForbidden)
-	}
-	listed, err := svc.ListChannels(ownerCtx)
+	listed, err := svc.ListChannels(ctxA)
 	if err != nil {
 		t.Fatalf("ListChannels: %v", err)
 	}
 	if len(listed) != 2 || listed[0].ID != created.ID || listed[1].ID != second.ID {
 		t.Fatalf("listed channels = %+v", listed)
 	}
-	if others, err := svc.ListChannels(otherCtx); err != nil || len(others) != 0 {
-		t.Fatalf("other family channels = %+v err=%v", others, err)
+	if others, err := svc.ListChannels(ctxB); err != nil || len(others) != 0 {
+		t.Fatalf("other user channels = %+v err=%v", others, err)
 	}
 
 	updateInput := validNotificationChannelInput(plugin.name)
 	updateInput.Name = "renamed"
 	updateInput.Enabled = false
 	updateInput.Config = map[string]any{"required": "updated"}
-	updated, err := svc.UpdateChannel(adminCtx, created.ID, updateInput)
+	updated, err := svc.UpdateChannel(ctxA, created.ID, updateInput)
 	if err != nil {
-		t.Fatalf("admin UpdateChannel: %v", err)
+		t.Fatalf("UpdateChannel: %v", err)
 	}
 	if updated.Name != "renamed" || updated.Enabled || updated.Config["required"] != "updated" {
 		t.Fatalf("updated channel = %+v", updated)
 	}
-	if _, err := svc.UpdateChannel(otherCtx, created.ID, updateInput); err == nil {
-		t.Fatal("cross-family update should fail")
+	if _, err := svc.UpdateChannel(ctxB, created.ID, updateInput); err == nil {
+		t.Fatal("cross-user update should fail")
 	} else {
 		assertAppErrKind(t, err, apperr.KindNotFound)
 	}
 	badUpdate := validNotificationChannelInput(plugin.name)
 	badUpdate.Config = map[string]any{}
-	if _, err := svc.UpdateChannel(ownerCtx, created.ID, badUpdate); err == nil {
+	if _, err := svc.UpdateChannel(ctxA, created.ID, badUpdate); err == nil {
 		t.Fatal("invalid update config should fail")
 	} else {
 		assertAppErrKind(t, err, apperr.KindValidation)
 	}
-	unchanged, err := repo.FindChannel(famID, created.ID)
+	unchanged, err := repo.FindChannel(userA, created.ID)
 	if err != nil || unchanged.Name != "renamed" {
 		t.Fatalf("failed update must not persist: %+v err=%v", unchanged, err)
 	}
 
 	// TestChannel sends through the plugin with the supplied message.
-	emailPlugin := registerNotificationFake(t, &fakeNotificationPlugin{})
-	emailChannel, err := svc.CreateChannel(ownerCtx, validNotificationChannelInput(emailPlugin.name))
+	testPlugin := registerNotificationFake(t, &fakeNotificationPlugin{})
+	testChannel, err := svc.CreateChannel(ctxA, validNotificationChannelInput(testPlugin.name))
 	if err != nil {
 		t.Fatalf("CreateChannel for test: %v", err)
 	}
-	result, err := svc.TestChannel(ownerCtx, emailChannel.ID, types.NotificationChannelTestRequest{Title: "测试标题", Content: "测试内容"})
+	result, err := svc.TestChannel(ctxA, testChannel.ID, types.NotificationChannelTestRequest{Title: "测试标题", Content: "测试内容"})
 	if err != nil {
 		t.Fatalf("TestChannel: %v", err)
 	}
-	if result == nil || !result.Success || result.ChannelID != emailChannel.ID {
+	if result == nil || !result.Success || result.ChannelID != testChannel.ID {
 		t.Fatalf("TestChannel result = %+v", result)
 	}
-	calls := emailPlugin.Calls()
+	calls := testPlugin.Calls()
 	if len(calls) != 1 || calls[0].message.Title != "测试标题" || calls[0].message.Content != "测试内容" || calls[0].config["required"] != "ok" {
 		t.Fatalf("TestChannel plugin call = %+v", calls)
 	}
-	if _, err := svc.TestChannel(otherCtx, emailChannel.ID, types.NotificationChannelTestRequest{}); err == nil {
-		t.Fatal("cross-family TestChannel should fail")
+	if _, err := svc.TestChannel(ctxB, testChannel.ID, types.NotificationChannelTestRequest{}); err == nil {
+		t.Fatal("cross-user TestChannel should fail")
 	} else {
 		assertAppErrKind(t, err, apperr.KindNotFound)
-	}
-	if _, err := svc.TestChannel(memberCtx, emailChannel.ID, types.NotificationChannelTestRequest{}); err == nil {
-		t.Fatal("member TestChannel should be forbidden")
-	} else {
-		assertAppErrKind(t, err, apperr.KindForbidden)
 	}
 
-	if err := svc.DeleteChannel(memberCtx, created.ID); err == nil {
-		t.Fatal("member delete should be forbidden")
-	} else {
-		assertAppErrKind(t, err, apperr.KindForbidden)
-	}
-	if err := svc.DeleteChannel(otherCtx, second.ID); err == nil {
-		t.Fatal("cross-family delete should fail")
+	if err := svc.DeleteChannel(ctxB, second.ID); err == nil {
+		t.Fatal("cross-user delete should fail")
 	} else {
 		assertAppErrKind(t, err, apperr.KindNotFound)
 	}
-	if err := svc.DeleteChannel(ownerCtx, second.ID); err != nil {
-		t.Fatalf("owner DeleteChannel: %v", err)
+	if err := svc.DeleteChannel(ctxA, second.ID); err != nil {
+		t.Fatalf("DeleteChannel: %v", err)
 	}
-	if _, err := repo.FindChannel(famID, second.ID); err == nil {
+	if _, err := repo.FindChannel(userA, second.ID); err == nil {
 		t.Fatal("deleted channel still exists")
 	}
 }
 
-func TestNotificationService_SettingsAndEffectiveResolution(t *testing.T) {
-	svc, repo, _, db := newNotificationTestEnv(t)
+func TestNotificationService_SettingsAndQuietHours(t *testing.T) {
+	svc, repo, _ := newNotificationTestEnv(t)
 	plugin := registerNotificationFake(t, &fakeNotificationPlugin{})
-	famID := uuid.NewString()
-	ownerID := uuid.NewString()
-	memberID := uuid.NewString()
-	seedNotificationFamily(t, db, famID, ownerID, "owner")
-	seedNotificationFamily(t, db, famID, memberID, "member")
-	otherFamID := uuid.NewString()
-	otherOwnerID := uuid.NewString()
-	seedNotificationFamily(t, db, otherFamID, otherOwnerID, "owner")
-	ownerCtx := ctxWithUserFamily(ownerID, famID)
-	memberCtx := ctxWithUserFamily(memberID, famID)
-	otherCtx := ctxWithUserFamily(otherOwnerID, otherFamID)
+	userA := uuid.NewString()
+	userB := uuid.NewString()
+	ctxA := ctxWithUser(userA)
+	ctxB := ctxWithUser(userB)
 
-	c1, err := svc.CreateChannel(ownerCtx, validNotificationChannelInput(plugin.name))
+	c1, err := svc.CreateChannel(ctxA, validNotificationChannelInput(plugin.name))
 	if err != nil {
 		t.Fatalf("create c1: %v", err)
 	}
 	c2Input := validNotificationChannelInput(plugin.name)
 	c2Input.Name = "c2"
-	c2, err := svc.CreateChannel(ownerCtx, c2Input)
+	c2, err := svc.CreateChannel(ctxA, c2Input)
 	if err != nil {
 		t.Fatalf("create c2: %v", err)
 	}
-	otherChannel, err := svc.CreateChannel(otherCtx, validNotificationChannelInput(plugin.name))
+	otherChannel, err := svc.CreateChannel(ctxB, validNotificationChannelInput(plugin.name))
 	if err != nil {
 		t.Fatalf("create other channel: %v", err)
 	}
 
-	initial, err := svc.GetFamilySetting(ownerCtx)
+	initial, err := svc.GetSetting(ctxA)
 	if err != nil {
-		t.Fatalf("GetFamilySetting initial: %v", err)
+		t.Fatalf("GetSetting initial: %v", err)
 	}
-	if initial == nil || initial.Enabled || len(initial.ChannelIDs) != 0 || initial.TaskID != nil {
-		t.Fatalf("initial family setting = %+v", initial)
+	if initial == nil || initial.Enabled || len(initial.ChannelIDs) != 0 || initial.UserID != userA || initial.QuietHours.Enabled {
+		t.Fatalf("initial setting = %+v", initial)
 	}
-	if memberInitial, err := svc.GetFamilySetting(memberCtx); err != nil || memberInitial == nil || memberInitial.Enabled {
-		t.Fatalf("member should read default family setting: %+v err=%v", memberInitial, err)
-	}
-
-	if _, err := svc.PutFamilySetting(memberCtx, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{c1.ID}}); err == nil {
-		t.Fatal("member should not write global setting")
-	} else {
-		assertAppErrKind(t, err, apperr.KindForbidden)
-	}
-	if _, err := svc.PutFamilySetting(ownerCtx, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{c1.ID, otherChannel.ID}}); err == nil {
-		t.Fatal("cross-family channel ID should fail validation")
+	if _, err := svc.PutSetting(ctxA, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{c1.ID, otherChannel.ID}}); err == nil {
+		t.Fatal("cross-user channel ID should fail validation")
 	} else {
 		assertAppErrKind(t, err, apperr.KindValidation)
 	}
-	global, err := svc.PutFamilySetting(ownerCtx, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{c1.ID, c2.ID, c1.ID}})
-	if err != nil {
-		t.Fatalf("PutFamilySetting: %v", err)
-	}
-	if !global.Enabled || len(global.ChannelIDs) != 2 || global.ChannelIDs[0] != c1.ID || global.ChannelIDs[1] != c2.ID {
-		t.Fatalf("global setting = %+v", global)
-	}
-	reloaded, err := svc.GetFamilySetting(ownerCtx)
-	if err != nil || reloaded == nil || !reloaded.Enabled || len(reloaded.ChannelIDs) != 2 {
-		t.Fatalf("reloaded global = %+v err=%v", reloaded, err)
-	}
-
-	// No task setting yet: effective setting falls back to global.
-	root := createRootTask(t, db, map[string]any{"family_id": famID})
-	effective, err := svc.ResolveEffectiveSetting(famID, "")
-	if err != nil || effective == nil || effective.TaskID != nil || len(effective.ChannelIDs) != 2 {
-		t.Fatalf("effective global = %+v err=%v", effective, err)
-	}
-	if taskSetting, err := svc.GetTaskSetting(ownerCtx, uuid.MustParse(root.ID)); err != nil || taskSetting != nil {
-		t.Fatalf("task setting should be absent: %+v err=%v", taskSetting, err)
-	}
-	effective, err = svc.ResolveEffectiveSetting(famID, root.ID)
-	if err != nil || effective == nil || effective.TaskID != nil || len(effective.ChannelIDs) != 2 {
-		t.Fatalf("task without override should resolve to global: %+v err=%v", effective, err)
-	}
-
-	// Any active family member can write task-level setting, but it must belong to family.
-	if _, err := svc.PutTaskSetting(memberCtx, uuid.MustParse(root.ID), types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{otherChannel.ID}}); err == nil {
-		t.Fatal("cross-family channel in task setting should fail")
+	if _, err := svc.PutSetting(ctxA, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{" "}}); err == nil {
+		t.Fatal("empty channel id should fail validation")
 	} else {
 		assertAppErrKind(t, err, apperr.KindValidation)
 	}
-	taskSetting, err := svc.PutTaskSetting(memberCtx, uuid.MustParse(root.ID), types.NotificationSettingInput{Enabled: false, ChannelIDs: []string{c2.ID, c2.ID}})
+
+	invalidQuietHours := []types.NotificationQuietHours{
+		{Enabled: true, End: "08:00"},
+		{Enabled: true, Start: "22:00"},
+		{Enabled: true, Start: "22:00", End: "22:00"},
+		{Enabled: true, Start: "9:00", End: "08:00"},
+		{Enabled: true, Start: "22:00", End: "24:00"},
+		{Enabled: true, Start: "22:00", End: "08:00", Timezone: "Mars/Olympus"},
+	}
+	for _, quiet := range invalidQuietHours {
+		if _, err := svc.PutSetting(ctxA, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{c1.ID}, QuietHours: quiet}); err == nil {
+			t.Fatalf("invalid quiet_hours should fail: %+v", quiet)
+		} else {
+			assertAppErrKind(t, err, apperr.KindValidation)
+		}
+	}
+
+	setting, err := svc.PutSetting(ctxA, types.NotificationSettingInput{
+		Enabled:    true,
+		ChannelIDs: []string{c1.ID, c2.ID, c1.ID},
+		QuietHours: types.NotificationQuietHours{Enabled: true, Start: " 22:00 ", End: " 08:00 ", Timezone: " Asia/Shanghai "},
+	})
 	if err != nil {
-		t.Fatalf("PutTaskSetting: %v", err)
+		t.Fatalf("PutSetting: %v", err)
 	}
-	if taskSetting.TaskID == nil || *taskSetting.TaskID != root.ID || taskSetting.Enabled || len(taskSetting.ChannelIDs) != 1 || taskSetting.ChannelIDs[0] != c2.ID {
-		t.Fatalf("task setting = %+v", taskSetting)
+	if !setting.Enabled || len(setting.ChannelIDs) != 2 || setting.ChannelIDs[0] != c1.ID || setting.ChannelIDs[1] != c2.ID {
+		t.Fatalf("setting = %+v", setting)
 	}
-	gotTask, err := svc.GetTaskSetting(ownerCtx, uuid.MustParse(root.ID))
-	if err != nil || gotTask == nil || gotTask.TaskID == nil || *gotTask.TaskID != root.ID || gotTask.Enabled {
-		t.Fatalf("GetTaskSetting = %+v err=%v", gotTask, err)
+	if !setting.QuietHours.Enabled || setting.QuietHours.Start != "22:00" || setting.QuietHours.End != "08:00" || setting.QuietHours.Timezone != "Asia/Shanghai" {
+		t.Fatalf("quiet hours not normalized: %+v", setting.QuietHours)
 	}
-
-	// Task-level setting, even disabled, overrides global.
-	effective, err = svc.ResolveEffectiveSetting(famID, root.ID)
-	if err != nil || effective == nil || effective.TaskID == nil || *effective.TaskID != root.ID || effective.Enabled || len(effective.ChannelIDs) != 1 || effective.ChannelIDs[0] != c2.ID {
-		t.Fatalf("disabled task setting should override global: %+v err=%v", effective, err)
+	reloaded, err := svc.GetSetting(ctxA)
+	if err != nil || reloaded == nil || !reloaded.Enabled || len(reloaded.ChannelIDs) != 2 || reloaded.QuietHours.Timezone != "Asia/Shanghai" {
+		t.Fatalf("reloaded setting = %+v err=%v", reloaded, err)
 	}
-	globalAfter, err := svc.GetFamilySetting(ownerCtx)
-	if err != nil || !globalAfter.Enabled {
-		t.Fatalf("task setting must not mutate global: %+v err=%v", globalAfter, err)
+	if otherSetting, err := svc.GetSetting(ctxB); err != nil || otherSetting.Enabled || len(otherSetting.ChannelIDs) != 0 {
+		t.Fatalf("other user setting = %+v err=%v", otherSetting, err)
 	}
-
-	// Cross-family task access is denied.
-	otherTask := createRootTask(t, db, map[string]any{"family_id": otherFamID})
-	if _, err := svc.PutTaskSetting(ownerCtx, uuid.MustParse(otherTask.ID), types.NotificationSettingInput{Enabled: true}); err == nil {
-		t.Fatal("cross-family task setting write should fail")
-	}
-	if _, err := svc.GetTaskSetting(ownerCtx, uuid.MustParse(otherTask.ID)); err == nil {
-		t.Fatal("cross-family task setting read should fail")
+	persisted, err := repo.FindSetting(userA)
+	if err != nil || persisted == nil || !persisted.Enabled {
+		t.Fatalf("persisted setting = %+v err=%v", persisted, err)
 	}
 
-	// Fresh family with no settings resolves to nil.
-	nilSetting, err := svc.ResolveEffectiveSetting(otherFamID, "")
-	if err != nil || nilSetting != nil {
-		t.Fatalf("empty family resolve = %+v err=%v", nilSetting, err)
-	}
-
-	// Verify persistence helper produced valid JSON for the task setting.
-	row, err := repo.FindSetting(famID, &root.ID)
-	if err != nil || row == nil || row.Enabled {
-		t.Fatalf("persisted task setting = %+v err=%v", row, err)
+	// Disabled quiet hours are allowed with empty fields.
+	disabledQuiet, err := svc.PutSetting(ctxA, types.NotificationSettingInput{
+		Enabled: true, ChannelIDs: []string{c1.ID},
+		QuietHours: types.NotificationQuietHours{Enabled: false, Start: "22:00", End: "08:00"},
+	})
+	if err != nil || disabledQuiet.QuietHours.Enabled || disabledQuiet.QuietHours.Start != "22:00" {
+		t.Fatalf("disabled quiet hours = %+v err=%v", disabledQuiet, err)
 	}
 }
 
 func TestNotificationService_SendRoutingAndFailures(t *testing.T) {
-	svc, repo, _, db := newNotificationTestEnv(t)
+	svc, repo, _ := newNotificationTestEnv(t)
 	plugin := registerNotificationFake(t, &fakeNotificationPlugin{
 		send: func(_ context.Context, msg notification.Message, cfg map[string]any) error {
 			if cfg["fail"] == true {
@@ -456,10 +367,8 @@ func TestNotificationService_SendRoutingAndFailures(t *testing.T) {
 			return nil
 		},
 	})
-	famID := uuid.NewString()
-	ownerID := uuid.NewString()
-	seedNotificationFamily(t, db, famID, ownerID, "owner")
-	ctx := ctxWithUserFamily(ownerID, famID)
+	userID := uuid.NewString()
+	ctx := ctxWithUser(userID)
 
 	makeChannel := func(name string, config map[string]any) *types.NotificationChannel {
 		t.Helper()
@@ -473,14 +382,14 @@ func TestNotificationService_SendRoutingAndFailures(t *testing.T) {
 	c1 := makeChannel("c1", map[string]any{"required": "ok", "tag": "one"})
 	c2 := makeChannel("c2", map[string]any{"required": "ok", "tag": "two"})
 	c3 := makeChannel("c3", map[string]any{"required": "ok", "tag": "three"})
-	if _, err := svc.PutFamilySetting(ctx, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{c1.ID, c2.ID}}); err != nil {
-		t.Fatalf("put global setting: %v", err)
+	if _, err := svc.PutSetting(ctx, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{c1.ID, c2.ID}}); err != nil {
+		t.Fatalf("put setting: %v", err)
 	}
 
 	msg := notification.Message{Title: "提醒", Content: "任务内容"}
-	results, err := svc.Send(ctx, famID, "", msg)
+	results, err := svc.Send(context.Background(), userID, msg)
 	if err != nil {
-		t.Fatalf("Send global: %v", err)
+		t.Fatalf("Send: %v", err)
 	}
 	if len(results) != 2 {
 		t.Fatalf("Send results = %+v", results)
@@ -504,7 +413,7 @@ func TestNotificationService_SendRoutingAndFailures(t *testing.T) {
 	if _, err := svc.UpdateChannel(ctx, c2.ID, types.NotificationChannelInput{Name: "c2", Channel: plugin.name, Enabled: false, Config: map[string]any{"required": "ok", "tag": "two"}}); err != nil {
 		t.Fatalf("disable c2: %v", err)
 	}
-	results, err = svc.Send(ctx, famID, "", msg)
+	results, err = svc.Send(context.Background(), userID, msg)
 	if err == nil {
 		t.Fatal("Send with disabled channel should return an error")
 	}
@@ -526,10 +435,10 @@ func TestNotificationService_SendRoutingAndFailures(t *testing.T) {
 
 	// A plugin send error produces a failed result and does not block other channels.
 	failing := makeChannel("failing", map[string]any{"required": "ok", "fail": true})
-	if _, err := svc.PutFamilySetting(ctx, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{c1.ID, failing.ID, c2.ID}}); err != nil {
+	if _, err := svc.PutSetting(ctx, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{c1.ID, failing.ID, c2.ID}}); err != nil {
 		t.Fatalf("put setting with failing channel: %v", err)
 	}
-	results, err = svc.Send(ctx, famID, "", msg)
+	results, err = svc.Send(context.Background(), userID, msg)
 	if err == nil || !strings.Contains(err.Error(), "fake send failure") {
 		t.Fatalf("Send error = %v", err)
 	}
@@ -549,15 +458,13 @@ func TestNotificationService_SendRoutingAndFailures(t *testing.T) {
 		t.Fatalf("failed count = %d, results = %+v", failedCount, results)
 	}
 
-	// Missing channel row and missing plugin both become per-channel failures.
-	missingChannelID := uuid.NewString()
+	// Missing plugin becomes a per-channel failure.
 	if err := repo.CreateChannel(&repository.NotificationChannelModel{
-		FamilyID: famID, Name: "no-plugin", Channel: "missing-plugin-" + uuid.NewString(), Enabled: true, Config: `{"required":"ok"}`,
+		UserID: userID, Name: "no-plugin", Channel: "missing-plugin-" + uuid.NewString(), Enabled: true, Config: `{"required":"ok"}`,
 	}); err != nil {
 		t.Fatalf("create orphan channel: %v", err)
 	}
-	// Fetch the generated ID via list.
-	channels, err := repo.ListChannels(famID)
+	channels, err := repo.ListChannels(userID)
 	if err != nil {
 		t.Fatalf("list channels: %v", err)
 	}
@@ -570,58 +477,84 @@ func TestNotificationService_SendRoutingAndFailures(t *testing.T) {
 	if orphanID == "" {
 		t.Fatal("orphan channel not found")
 	}
-	if _, err := repo.UpsertSetting(famID, nil, true, []string{c1.ID, missingChannelID, orphanID}); err != nil {
-		t.Fatalf("upsert setting: %v", err)
+	if _, err := svc.PutSetting(ctx, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{c1.ID, orphanID}}); err != nil {
+		t.Fatalf("put setting with orphan: %v", err)
 	}
-	results, err = svc.Send(ctx, famID, "", msg)
+	results, err = svc.Send(context.Background(), userID, msg)
 	if err == nil {
-		t.Fatal("Send with missing channels should fail")
+		t.Fatal("Send with missing plugin should fail")
 	}
-	if len(results) != 3 {
-		t.Fatalf("results with missing channels = %+v", results)
-	}
-	successCount = 0
-	for _, result := range results {
-		if result.Success {
-			successCount++
-		}
-	}
-	if successCount != 1 {
-		t.Fatalf("only c1 should succeed: %+v", results)
+	if len(results) != 2 || !results[0].Success || results[1].Success {
+		t.Fatalf("orphan results = %+v", results)
 	}
 
-	// Task-level setting overrides global routing.
-	root := createRootTask(t, db, map[string]any{"family_id": famID})
-	if _, err := svc.PutTaskSetting(ctx, uuid.MustParse(root.ID), types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{c3.ID}}); err != nil {
-		t.Fatalf("put task setting: %v", err)
+	// Disabled setting sends nothing and returns no error.
+	if _, err := svc.PutSetting(ctx, types.NotificationSettingInput{Enabled: false, ChannelIDs: []string{c3.ID}}); err != nil {
+		t.Fatalf("disable setting: %v", err)
 	}
-	plugin.mu.Lock()
-	plugin.calls = nil
-	plugin.mu.Unlock()
-	results, err = svc.Send(ctx, famID, root.ID, msg)
-	if err != nil {
-		t.Fatalf("Send task override: %v", err)
-	}
-	if len(results) != 1 || results[0].ChannelID != c3.ID || !results[0].Success {
-		t.Fatalf("task override results = %+v", results)
-	}
-	calls = plugin.Calls()
-	if len(calls) != 1 || calls[0].config["tag"] != "three" {
-		t.Fatalf("task override plugin calls = %+v", calls)
-	}
-
-	// Disabled effective setting sends nothing and returns no error.
-	if _, err := svc.PutTaskSetting(ctx, uuid.MustParse(root.ID), types.NotificationSettingInput{Enabled: false, ChannelIDs: []string{c3.ID}}); err != nil {
-		t.Fatalf("disable task setting: %v", err)
-	}
-	results, err = svc.Send(ctx, famID, root.ID, msg)
+	results, err = svc.Send(context.Background(), userID, msg)
 	if err != nil || len(results) != 0 {
 		t.Fatalf("disabled setting Send = %+v err=%v", results, err)
 	}
 
-	// Family without settings sends nothing.
-	results, err = svc.Send(ctx, uuid.NewString(), "", msg)
+	// User without settings sends nothing.
+	results, err = svc.Send(context.Background(), uuid.NewString(), msg)
 	if err != nil || len(results) != 0 {
 		t.Fatalf("no setting Send = %+v err=%v", results, err)
+	}
+}
+
+func TestNotificationService_SendRespectsQuietHours(t *testing.T) {
+	svc, _, _ := newNotificationTestEnv(t)
+	plugin := registerNotificationFake(t, &fakeNotificationPlugin{})
+	userID := uuid.NewString()
+	ctx := ctxWithUser(userID)
+	channel, err := svc.CreateChannel(ctx, validNotificationChannelInput(plugin.name))
+	if err != nil {
+		t.Fatalf("create channel: %v", err)
+	}
+	if _, err := svc.PutSetting(ctx, types.NotificationSettingInput{
+		Enabled:    true,
+		ChannelIDs: []string{channel.ID},
+		QuietHours: types.NotificationQuietHours{Enabled: true, Start: "22:00", End: "08:00", Timezone: "Asia/Shanghai"},
+	}); err != nil {
+		t.Fatalf("put setting: %v", err)
+	}
+	msg := notification.Message{Title: "t", Content: "c"}
+
+	// 23:00 Asia/Shanghai (15:00 UTC) is quiet.
+	svc.now = func() time.Time { return time.Date(2026, 6, 1, 15, 0, 0, 0, time.UTC) }
+	results, err := svc.Send(context.Background(), userID, msg)
+	if err != nil || len(results) != 0 {
+		t.Fatalf("quiet time Send = %+v err=%v", results, err)
+	}
+	if len(plugin.Calls()) != 0 {
+		t.Fatalf("quiet time should not call plugin: %+v", plugin.Calls())
+	}
+
+	// 07:59 Asia/Shanghai (23:59 UTC) is still inside the cross-midnight window.
+	svc.now = func() time.Time { return time.Date(2026, 6, 1, 23, 59, 0, 0, time.UTC) }
+	results, err = svc.Send(context.Background(), userID, msg)
+	if err != nil || len(results) != 0 {
+		t.Fatalf("late quiet time Send = %+v err=%v", results, err)
+	}
+
+	// 08:00 Asia/Shanghai is outside the half-open window [22:00, 08:00).
+	svc.now = func() time.Time { return time.Date(2026, 6, 2, 0, 0, 0, 0, time.UTC) }
+	results, err = svc.Send(context.Background(), userID, msg)
+	if err != nil || len(results) != 1 || !results[0].Success {
+		t.Fatalf("daytime Send = %+v err=%v", results, err)
+	}
+	if len(plugin.Calls()) != 1 {
+		t.Fatalf("daytime plugin calls = %d, want 1", len(plugin.Calls()))
+	}
+
+	// Empty timezone falls back to UTC.
+	svc.now = func() time.Time { return time.Date(2026, 6, 1, 23, 0, 0, 0, time.UTC) }
+	if !svc.isQuietHours(types.NotificationQuietHours{Enabled: true, Start: "22:00", End: "08:00"}, svc.now()) {
+		t.Fatal("quiet hours without timezone should fall back to UTC")
+	}
+	if svc.isQuietHours(types.NotificationQuietHours{Enabled: false, Start: "22:00", End: "08:00"}, svc.now()) {
+		t.Fatal("disabled quiet hours should never be active")
 	}
 }

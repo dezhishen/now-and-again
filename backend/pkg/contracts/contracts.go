@@ -133,14 +133,8 @@ type NotificationContract interface {
 	UpdateChannel(ctx context.Context, channelID string, input types.NotificationChannelInput) (*types.NotificationChannel, error)
 	DeleteChannel(ctx context.Context, channelID string) error
 	TestChannel(ctx context.Context, channelID string, input types.NotificationChannelTestRequest) (*types.NotificationSendResult, error)
-	GetFamilySetting(ctx context.Context) (*types.NotificationSetting, error)
-	PutFamilySetting(ctx context.Context, input types.NotificationSettingInput) (*types.NotificationSetting, error)
-	GetTaskSetting(ctx context.Context, taskID uuid.UUID) (*types.NotificationSetting, error)
-	PutTaskSetting(ctx context.Context, taskID uuid.UUID, input types.NotificationSettingInput) (*types.NotificationSetting, error)
-	DeleteTaskSetting(ctx context.Context, taskID uuid.UUID) error
-	ListPolicies(ctx context.Context) ([]types.NotificationPolicy, error)
-	PutPolicy(ctx context.Context, input types.NotificationPolicyInput) (*types.NotificationPolicy, error)
-	DeletePolicy(ctx context.Context, policyID string) error
+	GetSetting(ctx context.Context) (*types.NotificationSetting, error)
+	PutSetting(ctx context.Context, input types.NotificationSettingInput) (*types.NotificationSetting, error)
 }
 
 // ─── Task Template ────────────────────────────────────────────────

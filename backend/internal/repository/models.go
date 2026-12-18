@@ -44,4 +44,3 @@ type WebhookModel = model.WebhookModel
 
 type NotificationChannelModel = model.NotificationChannelModel
 type NotificationSettingModel = model.NotificationSettingModel
-type NotificationPolicyModel = model.NotificationPolicyModel

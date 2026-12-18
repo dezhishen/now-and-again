@@ -14,8 +14,6 @@ import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PageContainer from '@/components/PageContainer.vue'
 import FamilyWebhookManager from '@/components/FamilyWebhookManager.vue'
-import NotificationChannelManager from '@/components/NotificationChannelManager.vue'
-import NotificationSettingEditor from '@/components/NotificationSettingEditor.vue'
 import { ApiRequestError } from '@/types'
 import type { Family } from '@/types'
 
@@ -36,7 +34,6 @@ const saving = ref(false)
 const saved = ref(false)
 const timezoneSaving = ref(false)
 const timezoneSaved = ref(false)
-const integrationTab = ref<'webhooks' | 'notifications'>('webhooks')
 const { error, setError, clearError } = useErrorHandler()
 const timezoneOptions = computed(() => Array.from(new Set([getDeviceTimezone(), ...COMMON_TIMEZONES])))
 
@@ -176,45 +173,14 @@ async function copyInviteCode() {
         </section>
       </div>
 
-      <!-- Right column: integrations and notification channels -->
+      <!-- Right column: family webhooks -->
       <div class="lg:col-span-2">
         <section class="card">
           <div class="mb-4">
             <h2 class="text-sm font-semibold text-gray-700 dark:text-gray-200">{{ t('settingsPage.integrationsSection') }}</h2>
             <p class="text-xs text-gray-400 mt-1">{{ t('settingsPage.integrationsHint') }}</p>
           </div>
-
-          <div class="tabs mb-5">
-            <button
-              type="button"
-              class="tab"
-              :class="{ active: integrationTab === 'webhooks' }"
-              data-testid="settings-integrations-tab-webhooks"
-              @click="integrationTab = 'webhooks'"
-            >
-              {{ t('settingsPage.webhooksTab') }}
-            </button>
-            <button
-              type="button"
-              class="tab"
-              :class="{ active: integrationTab === 'notifications' }"
-              data-testid="settings-integrations-tab-notifications"
-              @click="integrationTab = 'notifications'"
-            >
-              {{ t('settingsPage.notificationsTab') }}
-            </button>
-          </div>
-
-          <div v-if="integrationTab === 'webhooks'">
-            <FamilyWebhookManager />
-          </div>
-
-          <div v-else class="space-y-6">
-            <NotificationChannelManager />
-            <div class="border-t border-gray-100 dark:border-gray-700 pt-5">
-              <NotificationSettingEditor scope="family" />
-            </div>
-          </div>
+          <FamilyWebhookManager />
         </section>
       </div>
     </div>

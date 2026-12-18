@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, inject, onMounted, ref, watch, type Ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from '@/i18n'
 import { api } from '@/api/client'
 import { useToast } from '@/composables/useToast'
@@ -35,11 +35,6 @@ const saving = ref(false)
 const modalError = ref<string | null>(null)
 const testingId = ref<string | null>(null)
 
-const refreshKey = inject<Ref<string>>('refreshKey', ref(''))
-watch(refreshKey, (newVal) => {
-  if (newVal === 'settings') void loadAll()
-})
-
 onMounted(() => { void loadAll() })
 
 async function loadAll() {
@@ -48,7 +43,7 @@ async function loadAll() {
   try {
     const [pluginList, channelList] = await Promise.all([
       api.get<NotificationChannelPlugin[]>('/notification-channel-plugins'),
-      api.get<NotificationChannel[]>('/notification-channels'),
+      api.get<NotificationChannel[]>('/users/me/notification-channels'),
     ])
     plugins.value = Array.isArray(pluginList) ? pluginList : []
     channels.value = Array.isArray(channelList) ? channelList : []
@@ -61,7 +56,7 @@ async function loadAll() {
 
 async function loadChannels() {
   try {
-    const list = await api.get<NotificationChannel[]>('/notification-channels')
+    const list = await api.get<NotificationChannel[]>('/users/me/notification-channels')
     channels.value = Array.isArray(list) ? list : []
   } catch (e) {
     setError(e)
@@ -113,10 +108,10 @@ async function saveChannel(value: NotificationChannelForm) {
   try {
     const input = formToNotificationChannelInput(value, plugins.value)
     if (editingId.value) {
-      await api.put<NotificationChannel>('/notification-channels/' + editingId.value, input)
+      await api.put<NotificationChannel>('/users/me/notification-channels/' + editingId.value, input)
       toast.success(t('notificationChannel.updated'))
     } else {
-      await api.post<NotificationChannel>('/notification-channels', input)
+      await api.post<NotificationChannel>('/users/me/notification-channels', input)
       toast.success(t('notificationChannel.created'))
     }
     await loadChannels()
@@ -133,7 +128,7 @@ async function testChannel(channel: NotificationChannel) {
   if (testingId.value) return
   testingId.value = channel.id
   try {
-    const result = await api.post<NotificationSendResult>(`/notification-channels/${channel.id}/test`, {})
+    const result = await api.post<NotificationSendResult>(`/users/me/notification-channels/${channel.id}/test`, {})
     if (result?.success) {
       toast.success(t('notificationChannel.testSuccess', { name: channel.name }))
     } else {
@@ -149,7 +144,7 @@ async function testChannel(channel: NotificationChannel) {
 async function deleteChannel(channel: NotificationChannel) {
   if (!await useConfirm(t('notificationChannel.deleteConfirm', { name: channel.name }))) return
   try {
-    await api.delete('/notification-channels/' + channel.id)
+    await api.delete('/users/me/notification-channels/' + channel.id)
     await loadChannels()
     toast.success(t('notificationChannel.deleted'))
   } catch (e) {
