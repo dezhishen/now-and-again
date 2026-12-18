@@ -90,6 +90,18 @@ export const db = {
     return sql("SELECT id, task_id, sort_order, name, kind, child_task_id FROM chain_steps WHERE task_id = '" + rootTaskId + "' ORDER BY sort_order");
   },
 
+  /** Find a personal notification channel by exact name */
+  findNotificationChannel(name: string): Record<string, any> | null {
+    const safe = name.replace(/'/g, "''");
+    const rows = sql("SELECT * FROM notification_channels WHERE name = '" + safe + "'");
+    return rows[0] || null;
+  },
+
+  /** Get all personal notification setting rows */
+  getNotificationSettings(): Record<string, any>[] {
+    return sql('SELECT * FROM notification_settings');
+  },
+
   /**
    * Verify a task's owner_kind field.
    * Logs result and returns true if matches, false otherwise.
