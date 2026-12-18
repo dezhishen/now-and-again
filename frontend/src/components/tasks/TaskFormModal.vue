@@ -10,6 +10,7 @@ import { buildScheduleDataForType, getScheduleTypes, isOneShotSchedule, schedule
 import ScheduleDataFields from '@/components/schedule/ScheduleDataFields.vue'
 import { COMMON_TIMEZONES, formatInstantInTimezone, getDeviceTimezone, isValidTimezone, wallTimeToInstant } from '@/composables/timezone'
 import WebhookListEditor from '@/components/WebhookListEditor.vue'
+import NotificationSettingEditor from '@/components/NotificationSettingEditor.vue'
 import { formToWebhookInput, validateWebhookForms, webhookValidationErrorKey, webhooksToForms, type WebhookForm } from '@/composables/useWebhookForm'
 import { ApiRequestError, type FamilyGroup, type Task, type TaskTemplate, type Webhook } from '@/types'
 
@@ -467,6 +468,10 @@ defineExpose({ openCreate, openEdit, applyTemplate, close })
               <p class="text-xs text-gray-400 mb-3">{{ t('taskForm.webhooksHint') }}</p>
               <WebhookListEditor v-model="webhookForms" />
             </section>
+            <section v-if="editingTask" class="rounded-lg border border-gray-200 dark:border-gray-700 bg-gray-50/60 dark:bg-gray-900/20 p-3.5">
+              <NotificationSettingEditor scope="task" :task-id="editingTask.id" :show-title="false" />
+            </section>
+            <p v-else class="text-xs text-gray-400">{{ t('settingsPage.notificationTaskDisabledHint') }}</p>
           </div>
         </div>
         <div class="flex items-center justify-end gap-2 px-5 py-3 border-t dark:border-gray-700">

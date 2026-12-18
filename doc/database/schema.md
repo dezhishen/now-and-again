@@ -28,6 +28,7 @@
 | `hook_logs` | Hook 执行日志 | family_id, task_id, todo_id, event, hook_name, runner, status, error, duration_ms |
 | `notification_channels` | 通知渠道实例 | family_id, name, channel, enabled, config, sort_order |
 | `notification_settings` | 通知设置 | family_id, task_id(NULL=家庭全局), enabled, channel_ids |
+| `notification_policies` | 通知策略（v6） | family_id, scope_type, scope_id, event, enabled, channel_ids, audience, lookahead_hours, include_overdue, send_times, quiet_hours, sort_order |
 | `chain_steps` | 任务链步骤 | task_id(root), sort_order, name, kind, group_id, location_id, child_task_id |
 | `check_items` | 巡检检查项 | task_id, name, sort_order |
 | `check_item_branches` | 检查项分支 | check_item_id, name, create_todo, branch_task_id, sort_order |
@@ -129,6 +130,24 @@
 | `channel_ids` | text | JSON 字符串数组，引用 `notification_channels.id` |
 
 解析顺序：任务级设置存在时使用任务级（即使 `enabled=false` 也覆盖全局）→ 否则回退家庭全局设置。`Send` 按有效设置逐个渠道发送并收集结果，单个渠道失败不阻断其他渠道。
+
+### notification_policies（迁移 v6）
+
+| 字段 | 类型 | 说明 |
+|------|------|------|
+| `family_id` | char(36) | 所属家庭 |
+| `scope_type` / `scope_id` | varchar(16) / char(36) | 作用域 `family` / `group` / `task`；family 的 `scope_id` 为空 |
+| `event` | varchar(64) | 通知事件：`todo.created`、`todo.completed`、`todo.skipped`、`todo.interrupted`、`todo.due_soon`、`todo.overdue`、`digest` |
+| `enabled` | bool | 是否启用该策略 |
+| `channel_ids` | text | JSON 字符串数组，引用 `notification_channels.id` |
+| `audience` | text | JSON `{type, user_ids}`，`type` 支持 `family` / `group` / `creator` / `assignee` / `users` |
+| `lookahead_hours` | int | 摘要/临期提前窗口（1–168，默认 24） |
+| `include_overdue` | bool | 摘要是否包含逾期待办 |
+| `send_times` | text | JSON 数组 `HH:MM`，仅 `digest` 策略使用且至少一条 |
+| `quiet_hours` | text | JSON `{enabled, start, end, timezone}`，免打扰时段；时区为空回退家庭时区，支持跨午夜 |
+| `sort_order` | int | 列表顺序 |
+
+唯一索引：`(family_id, scope_type, scope_id, event)`。解析顺序：`task > group > family`（disabled 同样覆盖上层）；无策略时回退 `notification_settings`。命中 `quiet_hours` 时段时静默不投递。
 
 ## 插件表
 

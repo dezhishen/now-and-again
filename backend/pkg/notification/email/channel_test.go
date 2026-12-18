@@ -166,3 +166,59 @@ func TestChannel_SendPropagatesErrorsAndRejectsInvalidConfig(t *testing.T) {
 		t.Fatal("sender should be called")
 	}
 }
+
+func TestChannel_SendWithAudienceRecipients(t *testing.T) {
+	var gotTo []string
+	var gotMsg []byte
+	calls := 0
+	ch := NewChannel()
+	ch.sendMail = func(_ string, _ smtp.Auth, _ string, to []string, msg []byte) error {
+		calls++
+		gotTo = append([]string(nil), to...)
+		gotMsg = append([]byte(nil), msg...)
+		return nil
+	}
+	msg := notification.Message{
+		Title:   "任务提醒",
+		Content: "内容",
+		Recipients: []notification.Recipient{
+			{UserID: "u1", Email: "a@example.com"},
+			{UserID: "u2", Email: " "},
+			{UserID: "u3", Email: "a@example.com"},
+			{UserID: "u4", Email: "b@example.com"},
+		},
+	}
+	if err := ch.Send(context.Background(), msg, validConfigMap()); err != nil {
+		t.Fatalf("Send with recipients: %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("send calls = %d, want 1", calls)
+	}
+	if len(gotTo) != 2 || gotTo[0] != "a@example.com" || gotTo[1] != "b@example.com" {
+		t.Fatalf("recipients = %v, want audience override [a b]", gotTo)
+	}
+	raw := string(gotMsg)
+	if !strings.Contains(raw, "To: a@example.com, b@example.com") {
+		t.Fatalf("To header should use audience recipients: %s", raw)
+	}
+	if strings.Contains(raw, "c@example.com") {
+		t.Fatalf("config default recipient should be ignored: %s", raw)
+	}
+
+	blankMsg := notification.Message{Title: "x", Recipients: []notification.Recipient{{UserID: "u1", Email: " "}}}
+	before := calls
+	if err := ch.Send(context.Background(), blankMsg, validConfigMap()); err == nil || !strings.Contains(err.Error(), "no recipient email addresses") {
+		t.Fatalf("blank audience emails error = %v", err)
+	}
+	if calls != before {
+		t.Fatal("sender should not be called when no audience email exists")
+	}
+
+	invalidMsg := notification.Message{Title: "x", Recipients: []notification.Recipient{{UserID: "u1", Email: "not-an-email"}}}
+	if err := ch.Send(context.Background(), invalidMsg, validConfigMap()); err == nil || !strings.Contains(err.Error(), "recipient email") {
+		t.Fatalf("invalid audience email error = %v", err)
+	}
+	if calls != before {
+		t.Fatal("sender should not be called for invalid audience email")
+	}
+}

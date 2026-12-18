@@ -106,6 +106,18 @@ func encodeChannelIDs(channelIDs []string) (string, error) {
 	return string(data), nil
 }
 
+// DeleteSetting removes the setting row for the given family/task scope.
+// taskID nil targets the family-global setting. Missing rows are ignored.
+func (r *NotificationRepo) DeleteSetting(familyID string, taskID *string) error {
+	query := r.db.Where("family_id = ?", familyID)
+	if taskID == nil {
+		query = query.Where("task_id IS NULL")
+	} else {
+		query = query.Where("task_id = ?", *taskID)
+	}
+	return query.Delete(&NotificationSettingModel{}).Error
+}
+
 // UpsertSetting creates or updates the setting row for the given family and
 // task scope (taskID nil = family-global).
 func (r *NotificationRepo) UpsertSetting(familyID string, taskID *string, enabled bool, channelIDs []string) (*NotificationSettingModel, error) {
@@ -157,4 +169,92 @@ func (r *NotificationRepo) UpsertSetting(familyID string, taskID *string, enable
 		return nil, err
 	}
 	return &saved, nil
+}
+
+// ─── Notification policies ───────────────────────────────────────
+
+const notificationPolicyOrder = "scope_type ASC, sort_order ASC, created_at ASC, id ASC"
+
+// ListPolicies lists all notification policies for a family.
+func (r *NotificationRepo) ListPolicies(familyID string) ([]NotificationPolicyModel, error) {
+	var rows []NotificationPolicyModel
+	err := r.db.Where("family_id = ?", familyID).Order(notificationPolicyOrder).Find(&rows).Error
+	return rows, err
+}
+
+// FindPolicy returns the policy matching the scope/event unique key.
+func (r *NotificationRepo) FindPolicy(familyID, scopeType, scopeID, event string) (*NotificationPolicyModel, error) {
+	var row NotificationPolicyModel
+	err := r.db.Where(
+		"family_id = ? AND scope_type = ? AND scope_id = ? AND event = ?",
+		familyID, scopeType, scopeID, event,
+	).First(&row).Error
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+// FindPolicyByID returns one policy scoped to a family.
+func (r *NotificationRepo) FindPolicyByID(familyID, id string) (*NotificationPolicyModel, error) {
+	var row NotificationPolicyModel
+	err := r.db.Where("family_id = ? AND id = ?", familyID, id).First(&row).Error
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+// UpsertPolicy creates or updates the policy identified by its family/scope/event
+// unique key. The saved row is reloaded and returned.
+func (r *NotificationRepo) UpsertPolicy(row *NotificationPolicyModel) (*NotificationPolicyModel, error) {
+	var saved NotificationPolicyModel
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		var existing NotificationPolicyModel
+		findErr := tx.Where(
+			"family_id = ? AND scope_type = ? AND scope_id = ? AND event = ?",
+			row.FamilyID, row.ScopeType, row.ScopeID, row.Event,
+		).First(&existing).Error
+		if findErr != nil && !errors.Is(findErr, gorm.ErrRecordNotFound) {
+			return findErr
+		}
+		if findErr == nil {
+			if err := tx.Model(&NotificationPolicyModel{}).
+				Where("id = ?", existing.ID).
+				Updates(map[string]any{
+					"enabled":         row.Enabled,
+					"channel_ids":     row.ChannelIDs,
+					"audience":        row.Audience,
+					"lookahead_hours": row.LookaheadHours,
+					"include_overdue": row.IncludeOverdue,
+					"send_times":      row.SendTimes,
+					"quiet_hours":     row.QuietHours,
+					"sort_order":      row.SortOrder,
+				}).Error; err != nil {
+				return err
+			}
+			return tx.Where("id = ?", existing.ID).First(&saved).Error
+		}
+		if err := tx.Create(row).Error; err != nil {
+			return err
+		}
+		saved = *row
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &saved, nil
+}
+
+// DeletePolicy removes one policy scoped to a family.
+func (r *NotificationRepo) DeletePolicy(familyID, id string) error {
+	result := r.db.Where("family_id = ? AND id = ?", familyID, id).Delete(&NotificationPolicyModel{})
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }

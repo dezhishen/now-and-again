@@ -11,7 +11,7 @@ func openNotificationTestRepo(t *testing.T) *NotificationRepo {
 	t.Helper()
 	dir := t.TempDir()
 	db, _ := openTestFileDB(t, dir)
-	if err := db.AutoMigrate(&model.NotificationChannelModel{}, &model.NotificationSettingModel{}); err != nil {
+	if err := db.AutoMigrate(&model.NotificationChannelModel{}, &model.NotificationSettingModel{}, &model.NotificationPolicyModel{}); err != nil {
 		t.Fatalf("migrate notification tables: %v", err)
 	}
 	return NewNotificationRepo(db)
@@ -153,7 +153,7 @@ func TestMigrationV5_CreatesNotificationTables(t *testing.T) {
 		}
 	}
 	report, err := RunMigrations(db, MigrateOptions{DataDir: dir, DBPath: dbPath})
-	if err != nil || len(report.Applied) != 0 || report.ToVersion != 5 {
+	if err != nil || len(report.Applied) != 0 || report.ToVersion != 6 {
 		t.Fatalf("second migration should be no-op: report=%+v err=%v", report, err)
 	}
 }

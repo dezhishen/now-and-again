@@ -40,10 +40,20 @@ type ChannelDescriptor struct {
 // Descriptor is kept as an alias for callers that use the shorter name.
 type Descriptor = ChannelDescriptor
 
+// Recipient is a resolved notification target. Channels pick the contact
+// field they understand (for example email uses Email).
+type Recipient struct {
+	UserID      string `json:"user_id"`
+	DisplayName string `json:"display_name,omitempty"`
+	Email       string `json:"email,omitempty"`
+	Phone       string `json:"phone,omitempty"`
+}
+
 // Message is the channel-agnostic notification payload.
 type Message struct {
-	Title   string `json:"title"`
-	Content string `json:"content"`
+	Title      string      `json:"title"`
+	Content    string      `json:"content"`
+	Recipients []Recipient `json:"recipients,omitempty"`
 }
 
 // Channel is implemented by notification channel plugins.

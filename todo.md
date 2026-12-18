@@ -221,3 +221,92 @@
 - [x] 编写后端测试（插件/邮箱/仓储/服务/Handler）并更新迁移测试期望。
 - [x] 更新数据库/架构/特性/路线图文档并运行后端全量测试与 vet。
 - [x] 完成渠道配置前端：类型定义、表单 composable、动态 Schema 弹窗、家庭设置页渠道管理卡片、中英文文案与单测。
+
+---
+
+# 通知策略与受众设计（v2）
+
+> 目标：补齐通知的“策略层”和“受众层”，让通知模块只负责投递，业务调用方决定何时触发和消息内容。
+
+## 设计边界
+
+- 渠道层：`NotificationChannel` 负责“怎么发”（SMTP 账号、收件人默认配置等）。
+- 策略层：`NotificationPolicy` 负责“什么事件、是否启用、用哪些渠道、什么条件、发给谁”。
+- 业务层：任务/待办/看门狗决定何时调用，并构造 `notification.Message` 的标题正文。
+- 解析优先级：任务级策略 > 小组级策略 > 家庭默认策略；更具体层级的策略存在时覆盖上层（即使 `enabled=false` 也会静默覆盖）。
+- 通知渠道配置和旧 `notification_settings` 保持兼容；策略不存在时可回退旧设置发送。
+
+## 数据模型（迁移 v6）
+
+表 `notification_policies`（`model.NotificationPolicyModel`）：
+
+| 字段 | 说明 |
+|---|---|
+| `id` / `family_id` | 主键 / 家庭隔离 |
+| `scope_type` / `scope_id` | `family` / `group` / `task` 作用域；family 的 `scope_id` 为空 |
+| `event` | 通知事件：`todo.created`、`todo.completed`、`todo.skipped`、`todo.interrupted`、`todo.due_soon`、`todo.overdue`、`digest` |
+| `enabled` | 是否启用该策略 |
+| `channel_ids` | JSON 字符串数组，引用的 `notification_channels.id` |
+| `audience` | JSON：`{type, user_ids}`，支持 `family` / `group` / `creator` / `assignee` / `users` |
+| `lookahead_hours` | 摘要或临期策略的提前窗口（1–168，默认 24） |
+| `include_overdue` | 摘要是否包含逾期待办 |
+| `send_times` | JSON 数组，`HH:MM`，摘要发送时间（仅 `digest` 允许且至少一条） |
+| `quiet_hours` | JSON：`{enabled, start, end, timezone}`，免打扰时段；`timezone` 为空时回退家庭时区 |
+| `sort_order` | 列表顺序 |
+
+唯一约束：`(family_id, scope_type, scope_id, event)`；同一作用域同一事件只保留一条策略，PUT 为 upsert。
+
+## 受众语义
+
+- `family`：家庭全部 active 成员
+- `group`：事件关联任务/小组的 active 成员
+- `creator`：任务创建者
+- `assignee`：待办负责人；无负责人时回退任务创建者
+- `users`：显式用户列表，保存时校验均为当前家庭 active 成员
+
+解析后将用户转为 `notification.Recipient`（含 user_id/display_name/email/phone），在 `Message.Recipients` 中传给渠道插件；解析阶段始终与家庭 active 成员取交集，失效/非本家庭用户被过滤；解析结果为空时不投递（不回退渠道默认收件人）。渠道收到 `Message.Recipients` 后优先使用受众地址（邮箱渠道取非空 `email` 去重校验），未提供受众时沿用渠道配置默认收件人。
+
+## 免打扰与摘要窗口
+
+- 免打扰为策略级 `quiet_hours`：在 `[start, end)` 本地时间窗口内静默跳过投递（返回空结果、不报错），支持跨午夜（如 `22:00-08:00`）。
+- 时区优先级：`quiet_hours.timezone` → 家庭 `families.timezone` → `UTC`；保存时校验时区与 `HH:MM` 格式，`enabled=true` 时起止时间必填且不能相同。
+- 摘要策略（`digest`）必须配置至少一个合法 `send_times`（`HH:MM`，去重排序）；非摘要策略不允许配置 `send_times`。
+- 当前按策略统一静默；按用户粒度的免打扰（每个收件人独立静默/过滤）留作后续扩展。
+
+## 策略解析与发送
+
+- `NotificationService.ListPolicies` / `PutPolicy` / `DeletePolicy`：策略 CRUD；family/group 写操作要求 owner/admin，task 作用域沿用任务通知设置权限。
+- `ResolveEffectivePolicy(familyID, taskID, subgroupID, event)`：按 `task > group > family` 查找；返回命中的策略（包括 disabled）；无策略返回 nil。
+- `SendForEvent(ctx, event, target, message)`：有策略时按策略渠道和解析后的受众投递；策略 disabled 或处于免打扰时段则静默不发送；无策略时回退旧 `Send(familyID, taskID, message)`。
+- 保留现有 `Send` / `TestChannel` 行为不变。
+
+## API
+
+- `GET /api/notification-policies`：列出当前家庭策略（成员可读）
+- `PUT /api/notification-policies`：按作用域和事件 upsert 策略
+- `DELETE /api/notification-policies/:policy_id`：删除策略
+
+## 测试用例（先写）
+
+### 后端
+
+- `internal/repository`：策略 upsert/列表/删除、家庭隔离、唯一作用域事件覆盖；迁移 v6 创建 `notification_policies`（含 `quiet_hours`）且重复运行幂等。
+- `internal/service`：
+  - 策略校验：事件、作用域归属（group/task 必须属于当前家庭）、渠道归属、受众 `users` 校验、digest 窗口与发送时间、免打扰时间/时区校验。
+  - 策略权限：member 不能写家庭/小组策略；task 作用域按任务通知设置权限；跨家庭不可见。
+  - 解析优先级：task > group > family；任务级 disabled 覆盖上层；无策略返回 nil。
+  - 受众解析：family/group/creator/assignee（无 assignee 回退 creator）/users，过滤失效用户并生成 Recipient；空受众不投递。
+  - `SendForEvent`：策略渠道 + 受众投递到 fake 插件；disabled 静默；无策略回退旧设置；渠道失败不阻断其他渠道。
+  - 免打扰：跨午夜/白天窗口边界、时区覆盖（家庭时区/策略时区）、关闭免打扰、非法持久化时区报错。
+- `internal/handler`：策略路由注册、契约调用、非法参数与错误码映射。
+- `pkg/notification/email`：受众 `Recipients` 覆盖 `to`、去重与空/非法邮箱处理。
+
+## 实现 TODO（先写测试）
+
+- [x] 设计并实现 `NotificationPolicyModel` 与 v6 迁移、仓储。
+- [x] 新增策略/受众 DTO、事件与受众常量、模型转换。
+- [x] 实现策略 CRUD、校验、优先级解析、受众解析与 `SendForEvent`。
+- [x] 扩展 `NotificationContract`、HTTP Handler、路由与 Scope 映射。
+- [x] `notification.Message` 增加 `Recipients`，邮箱插件支持受众覆盖收件人。
+- [x] 补充后端测试并更新迁移版本相关测试，运行后端全量测试与构建。
+- [x] 更新架构/API/feature 文档。

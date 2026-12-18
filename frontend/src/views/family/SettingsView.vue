@@ -15,6 +15,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import PageContainer from '@/components/PageContainer.vue'
 import FamilyWebhookManager from '@/components/FamilyWebhookManager.vue'
 import NotificationChannelManager from '@/components/NotificationChannelManager.vue'
+import NotificationSettingEditor from '@/components/NotificationSettingEditor.vue'
 import { ApiRequestError } from '@/types'
 import type { Family } from '@/types'
 
@@ -208,8 +209,11 @@ async function copyInviteCode() {
             <FamilyWebhookManager />
           </div>
 
-          <div v-else>
+          <div v-else class="space-y-6">
             <NotificationChannelManager />
+            <div class="border-t border-gray-100 dark:border-gray-700 pt-5">
+              <NotificationSettingEditor scope="family" />
+            </div>
           </div>
         </section>
       </div>

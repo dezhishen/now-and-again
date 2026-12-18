@@ -259,6 +259,12 @@ func (c *Channel) Send(ctx context.Context, message notification.Message, config
 	if err != nil {
 		return err
 	}
+	if len(message.Recipients) > 0 {
+		recipients, err = audienceRecipients(message.Recipients)
+		if err != nil {
+			return err
+		}
+	}
 	sender := c.sendMail
 	if sender == nil {
 		sender = smtp.SendMail
@@ -270,6 +276,30 @@ func (c *Channel) Send(ctx context.Context, message notification.Message, config
 	addr := net.JoinHostPort(cfg.SMTPHost, strconv.Itoa(cfg.SMTPPort))
 	raw := buildMessage(cfg, recipients, message)
 	return sender(addr, auth, cfg.From, recipients, raw)
+}
+
+func audienceRecipients(recipients []notification.Recipient) ([]string, error) {
+	result := make([]string, 0, len(recipients))
+	seen := make(map[string]struct{}, len(recipients))
+	for _, recipient := range recipients {
+		raw := strings.TrimSpace(recipient.Email)
+		if raw == "" {
+			continue
+		}
+		addr, err := validateRecipientAddress(raw)
+		if err != nil {
+			return nil, fmt.Errorf("recipient email: %w", err)
+		}
+		if _, duplicate := seen[addr]; duplicate {
+			continue
+		}
+		seen[addr] = struct{}{}
+		result = append(result, addr)
+	}
+	if len(result) == 0 {
+		return nil, errors.New("no recipient email addresses")
+	}
+	return result, nil
 }
 
 func buildMessage(cfg Config, recipients []string, message notification.Message) []byte {

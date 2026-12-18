@@ -150,3 +150,52 @@ func (h *NotificationHandlers) PutTaskSetting(c *gin.Context) {
 	}
 	ok(c, setting)
 }
+
+func (h *NotificationHandlers) DeleteTaskSetting(c *gin.Context) {
+	taskID, err := paramUUID(c, "task_id")
+	if err != nil {
+		badRequest(c, "invalid task_id")
+		return
+	}
+	if err := h.Svc.DeleteTaskSetting(userCtx(c), taskID); err != nil {
+		serverError(c, err)
+		return
+	}
+	ok(c, gin.H{"deleted": true})
+}
+
+func (h *NotificationHandlers) ListPolicies(c *gin.Context) {
+	list, err := h.Svc.ListPolicies(userCtx(c))
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	ok(c, list)
+}
+
+func (h *NotificationHandlers) PutPolicy(c *gin.Context) {
+	req, err := bindJSON[types.NotificationPolicyInput](c)
+	if err != nil {
+		validationError(c, err)
+		return
+	}
+	policy, err := h.Svc.PutPolicy(userCtx(c), *req)
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	ok(c, policy)
+}
+
+func (h *NotificationHandlers) DeletePolicy(c *gin.Context) {
+	policyID, err := paramUUID(c, "policy_id")
+	if err != nil {
+		badRequest(c, "invalid policy_id")
+		return
+	}
+	if err := h.Svc.DeletePolicy(userCtx(c), policyID.String()); err != nil {
+		serverError(c, err)
+		return
+	}
+	ok(c, gin.H{"deleted": true})
+}

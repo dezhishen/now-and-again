@@ -16,18 +16,21 @@ import (
 )
 
 type stubNotificationContract struct {
-	plugins       []types.NotificationChannelPlugin
-	channels      []types.NotificationChannel
-	setting       *types.NotificationSetting
-	taskSetting   *types.NotificationSetting
-	testResult    *types.NotificationSendResult
-	err           error
-	lastChannelID string
-	lastTaskID    uuid.UUID
-	lastInput     any
-	lastTestInput types.NotificationChannelTestRequest
-	lastSetting   types.NotificationSettingInput
-	lastTaskInput types.NotificationSettingInput
+	plugins         []types.NotificationChannelPlugin
+	channels        []types.NotificationChannel
+	setting         *types.NotificationSetting
+	taskSetting     *types.NotificationSetting
+	policies        []types.NotificationPolicy
+	testResult      *types.NotificationSendResult
+	err             error
+	lastChannelID   string
+	lastTaskID      uuid.UUID
+	lastPolicyID    string
+	lastInput       any
+	lastTestInput   types.NotificationChannelTestRequest
+	lastSetting     types.NotificationSettingInput
+	lastTaskInput   types.NotificationSettingInput
+	lastPolicyInput types.NotificationPolicyInput
 }
 
 func (s *stubNotificationContract) ListChannelPlugins(context.Context) []types.NotificationChannelPlugin {
@@ -99,6 +102,34 @@ func (s *stubNotificationContract) PutTaskSetting(_ context.Context, taskID uuid
 	return &types.NotificationSetting{ID: "task-setting-1", TaskID: &id, Enabled: input.Enabled, ChannelIDs: input.ChannelIDs}, nil
 }
 
+func (s *stubNotificationContract) DeleteTaskSetting(_ context.Context, taskID uuid.UUID) error {
+	s.lastTaskID = taskID
+	return s.err
+}
+func (s *stubNotificationContract) ListPolicies(context.Context) ([]types.NotificationPolicy, error) {
+	return s.policies, s.err
+}
+func (s *stubNotificationContract) PutPolicy(_ context.Context, input types.NotificationPolicyInput) (*types.NotificationPolicy, error) {
+	s.lastPolicyInput = input
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &types.NotificationPolicy{
+		ID:         "policy-1",
+		ScopeType:  input.ScopeType,
+		ScopeID:    input.ScopeID,
+		Event:      input.Event,
+		Enabled:    input.Enabled,
+		ChannelIDs: input.ChannelIDs,
+		Audience:   input.Audience,
+		QuietHours: input.QuietHours,
+	}, nil
+}
+func (s *stubNotificationContract) DeletePolicy(_ context.Context, policyID string) error {
+	s.lastPolicyID = policyID
+	return s.err
+}
+
 func newNotificationTestRouter(stub *stubNotificationContract) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	h := &NotificationHandlers{Svc: stub}
@@ -113,6 +144,10 @@ func newNotificationTestRouter(stub *stubNotificationContract) *gin.Engine {
 	router.PUT("/api/notification-settings", h.PutFamilySetting)
 	router.GET("/api/tasks/:task_id/notification-settings", h.GetTaskSetting)
 	router.PUT("/api/tasks/:task_id/notification-settings", h.PutTaskSetting)
+	router.DELETE("/api/tasks/:task_id/notification-settings", h.DeleteTaskSetting)
+	router.GET("/api/notification-policies", h.ListPolicies)
+	router.PUT("/api/notification-policies", h.PutPolicy)
+	router.DELETE("/api/notification-policies/:policy_id", h.DeletePolicy)
 	return router
 }
 
@@ -238,5 +273,62 @@ func TestNotificationHandlers_SettingsRoutes(t *testing.T) {
 	rec = doNotificationRequest(router, http.MethodPut, "/api/notification-settings", `{"enabled":true,"channel_ids":[]}`)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("PUT forbidden status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestNotificationHandlers_PolicyRoutes(t *testing.T) {
+	stub := &stubNotificationContract{
+		policies: []types.NotificationPolicy{
+			{ID: "p1", ScopeType: types.NotificationScopeFamily, Event: types.NotificationEventTodoCreated, Enabled: true},
+		},
+	}
+	router := newNotificationTestRouter(stub)
+
+	rec := doNotificationRequest(router, http.MethodGet, "/api/notification-policies", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET policies status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		Success bool `json:"success"`
+		Data    []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil || !listResp.Success || len(listResp.Data) != 1 || listResp.Data[0].ID != "p1" {
+		t.Fatalf("GET policies body = %s err=%v", rec.Body.String(), err)
+	}
+
+	putBody := `{"scope_type":"family","event":"todo.created","enabled":true,"channel_ids":["c1"],"audience":{"type":"users","user_ids":["u1"]},"lookahead_hours":48,"include_overdue":true,"quiet_hours":{"enabled":true,"start":"22:00","end":"08:00","timezone":"UTC"}}`
+	rec = doNotificationRequest(router, http.MethodPut, "/api/notification-policies", putBody)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT policy status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if stub.lastPolicyInput.ScopeType != "family" || stub.lastPolicyInput.Event != "todo.created" || len(stub.lastPolicyInput.ChannelIDs) != 1 || stub.lastPolicyInput.Audience.Type != "users" || !stub.lastPolicyInput.QuietHours.Enabled || stub.lastPolicyInput.QuietHours.Timezone != "UTC" {
+		t.Fatalf("policy input = %+v", stub.lastPolicyInput)
+	}
+	rec = doNotificationRequest(router, http.MethodPut, "/api/notification-policies", `{"scope_type":"family"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("PUT invalid policy body status = %d, want 400", rec.Code)
+	}
+
+	policyID := uuid.NewString()
+	rec = doNotificationRequest(router, http.MethodDelete, "/api/notification-policies/"+policyID, "")
+	if rec.Code != http.StatusOK || stub.lastPolicyID != policyID {
+		t.Fatalf("DELETE policy status=%d id=%s body=%s", rec.Code, stub.lastPolicyID, rec.Body.String())
+	}
+	rec = doNotificationRequest(router, http.MethodDelete, "/api/notification-policies/not-a-uuid", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("DELETE invalid policy id status = %d, want 400", rec.Code)
+	}
+
+	stub.err = apperr.Forbidden("only owner/admin can manage notification policies")
+	rec = doNotificationRequest(router, http.MethodPut, "/api/notification-policies", putBody)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("PUT forbidden status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	stub.err = apperr.NotFound("notification policy not found")
+	rec = doNotificationRequest(router, http.MethodDelete, "/api/notification-policies/"+uuid.NewString(), "")
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("DELETE not found status = %d body=%s", rec.Code, rec.Body.String())
 	}
 }

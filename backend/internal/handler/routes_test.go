@@ -73,6 +73,10 @@ func TestRegisterRoutesWithDeps(t *testing.T) {
 		"PUT /api/notification-settings":                   false,
 		"GET /api/tasks/:task_id/notification-settings":    false,
 		"PUT /api/tasks/:task_id/notification-settings":    false,
+		"DELETE /api/tasks/:task_id/notification-settings": false,
+		"GET /api/notification-policies":                   false,
+		"PUT /api/notification-policies":                   false,
+		"DELETE /api/notification-policies/:policy_id":     false,
 	}
 	for _, r := range routes {
 		key := r.Method + " " + r.Path

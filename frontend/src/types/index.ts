@@ -445,3 +445,18 @@ export interface NotificationSendResult {
   success: boolean
   error?: string
 }
+
+export interface NotificationSetting {
+  id: string
+  family_id: string
+  task_id?: string | null
+  enabled: boolean
+  channel_ids: string[]
+  created_at?: string
+  updated_at?: string
+}
+
+export interface NotificationSettingInput {
+  enabled: boolean
+  channel_ids: string[]
+}

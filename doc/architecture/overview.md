@@ -157,7 +157,8 @@ Hook 是主干能力（`backend/pkg/hook`），与 `taskkind` 等插件解耦；
 - **渠道插件**：`pkg/notification` 定义 `Channel` 接口（`Name`/`DisplayName`/`ConfigSchema`/`ValidateConfig`/`Send`）和 `Registry`；插件通过 `init()` 注册，重复/空名称注册 panic，列表按名称排序。
 - **内置邮箱渠道**：`pkg/notification/email` 声明 SMTP 配置 Schema（`smtp_host`/`smtp_port`/`username`/`password`/`from`/`to`），校验配置并通过 `net/smtp` 发送 UTF-8 纯文本邮件；测试可注入 sender。
 - **家庭渠道配置**：`notification_channels` 保存家庭内多个渠道实例，由 owner/admin 维护；`notification_settings` 保存全局默认与任务级覆盖，`ResolveEffectiveSetting` 任务级优先（禁用也覆盖）→ 回退全局。
-- **独立发送**：`NotificationService.Send` 按有效设置逐个渠道调用插件并收集结果，失败不阻断其他渠道；`TestChannel` 直接按渠道配置发送测试消息。
+- **通知策略（v6）**：`notification_policies` 按 `task > group > family` 作用域解析事件策略（`ResolveEffectivePolicy`），配置启用、渠道、受众、摘要窗口（`lookahead_hours`/`include_overdue`/`send_times`）与免打扰时段（`quiet_hours`，支持时区覆盖与跨午夜）。`SendForEvent` 命中策略时按策略渠道与解析后的受众（`notification.Recipient` 写入 `Message.Recipients`）投递；disabled 或处于免打扰时段静默；无策略时回退旧 `Send` 设置链路。
+- **独立发送**：`NotificationService.Send` 按有效设置逐个渠道调用插件并收集结果，失败不阻断其他渠道；`TestChannel` 直接按渠道配置发送测试消息。邮箱插件在 `Message.Recipients` 非空时使用受众邮箱覆盖配置默认 `to`。
 
 taskkind 各类型实现细节请参考：
 - [simple](../../backend/pkg/taskkind/simple/README.md)

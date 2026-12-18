@@ -148,6 +148,10 @@ func RegisterRoutes(d RouteDeps) {
 	familyAuth.PUT("/api/notification-settings", notificationHandler.PutFamilySetting)
 	familyAuth.GET("/api/tasks/:task_id/notification-settings", notificationHandler.GetTaskSetting)
 	familyAuth.PUT("/api/tasks/:task_id/notification-settings", notificationHandler.PutTaskSetting)
+	familyAuth.DELETE("/api/tasks/:task_id/notification-settings", notificationHandler.DeleteTaskSetting)
+	familyAuth.GET("/api/notification-policies", notificationHandler.ListPolicies)
+	familyAuth.PUT("/api/notification-policies", notificationHandler.PutPolicy)
+	familyAuth.DELETE("/api/notification-policies/:policy_id", notificationHandler.DeletePolicy)
 
 	// Task Logs
 	familyAuth.GET("/api/tasks/:task_id/logs", logHandler.ListLogs)

@@ -137,6 +137,10 @@ type NotificationContract interface {
 	PutFamilySetting(ctx context.Context, input types.NotificationSettingInput) (*types.NotificationSetting, error)
 	GetTaskSetting(ctx context.Context, taskID uuid.UUID) (*types.NotificationSetting, error)
 	PutTaskSetting(ctx context.Context, taskID uuid.UUID, input types.NotificationSettingInput) (*types.NotificationSetting, error)
+	DeleteTaskSetting(ctx context.Context, taskID uuid.UUID) error
+	ListPolicies(ctx context.Context) ([]types.NotificationPolicy, error)
+	PutPolicy(ctx context.Context, input types.NotificationPolicyInput) (*types.NotificationPolicy, error)
+	DeletePolicy(ctx context.Context, policyID string) error
 }
 
 // ─── Task Template ────────────────────────────────────────────────
