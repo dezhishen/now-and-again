@@ -362,7 +362,7 @@ func TestFamilyService_GroupCrossFamilyAccess(t *testing.T) {
 	}); err == nil {
 		t.Fatal("cross-family ReviewGroupJoinRequest should fail")
 	}
-	if err := svc.DeleteGroup(otherCtx, groupID); err == nil {
+	if err := svc.DeleteGroup(otherCtx, groupID, nil); err == nil {
 		t.Fatal("cross-family DeleteGroup should fail")
 	}
 }
@@ -415,11 +415,11 @@ func TestFamilyService_DeleteGroupPermissionsAndCleanup(t *testing.T) {
 	}
 
 	groupID := uuid.MustParse(g.ID)
-	if err := svc.DeleteGroup(ctxWithUserFamily(memberID.String(), familyID.String()), groupID); err == nil {
+	if err := svc.DeleteGroup(ctxWithUserFamily(memberID.String(), familyID.String()), groupID, nil); err == nil {
 		t.Fatal("non-creator plain member must not delete group")
 	}
 
-	if err := svc.DeleteGroup(ctxWithUserFamily(creatorID.String(), familyID.String()), groupID); err != nil {
+	if err := svc.DeleteGroup(ctxWithUserFamily(creatorID.String(), familyID.String()), groupID, nil); err != nil {
 		t.Fatalf("creator should delete group: %v", err)
 	}
 
@@ -458,7 +458,72 @@ func TestFamilyService_DeleteGroupPermissionsAndCleanup(t *testing.T) {
 	if err := repo.CreateGroup(g2); err != nil {
 		t.Fatalf("create second group: %v", err)
 	}
-	if err := svc.DeleteGroup(ctxWithUserFamily(adminID.String(), familyID.String()), uuid.MustParse(g2.ID)); err != nil {
+	if err := svc.DeleteGroup(ctxWithUserFamily(adminID.String(), familyID.String()), uuid.MustParse(g2.ID), nil); err != nil {
 		t.Fatalf("family admin should delete group: %v", err)
+	}
+}
+
+func TestFamilyService_DeleteGroupTransfersTasks(t *testing.T) {
+	db := newScopeTestDB(t)
+	repo := repository.NewFamilyRepo(db)
+	svc := &FamilyService{repo: repo}
+
+	familyID := uuid.New()
+	creatorID := uuid.New()
+	g := &repository.FamilyGroupModel{FamilyID: familyID.String(), Name: "source", CreatedBy: creatorID.String()}
+	if err := repo.CreateGroup(g); err != nil {
+		t.Fatalf("create source group: %v", err)
+	}
+	target := &repository.FamilyGroupModel{FamilyID: familyID.String(), Name: "target", CreatedBy: creatorID.String()}
+	if err := repo.CreateGroup(target); err != nil {
+		t.Fatalf("create target group: %v", err)
+	}
+	otherFamilyGroup := &repository.FamilyGroupModel{FamilyID: uuid.New().String(), Name: "other", CreatedBy: creatorID.String()}
+	if err := repo.CreateGroup(otherFamilyGroup); err != nil {
+		t.Fatalf("create other family group: %v", err)
+	}
+
+	task := createRootTask(t, db, map[string]any{"family_id": familyID.String()})
+	if err := db.Model(&repository.TaskModel{}).Where("id = ?", task.ID).Update("group_id", g.ID).Error; err != nil {
+		t.Fatalf("assign task group: %v", err)
+	}
+	todo := createTodo(t, db, map[string]any{"family_id": familyID.String(), "task_id": task.ID})
+	if err := db.Model(&repository.TodoModel{}).Where("id = ?", todo.ID).Update("group_id", g.ID).Error; err != nil {
+		t.Fatalf("assign todo group: %v", err)
+	}
+
+	ctx := ctxWithUserFamily(creatorID.String(), familyID.String())
+	sourceID := uuid.MustParse(g.ID)
+	targetID := uuid.MustParse(target.ID)
+
+	if err := svc.DeleteGroup(ctx, sourceID, &sourceID); err == nil {
+		t.Fatal("transferring tasks to the deleted group must fail")
+	}
+	otherID := uuid.MustParse(otherFamilyGroup.ID)
+	if err := svc.DeleteGroup(ctx, sourceID, &otherID); err == nil {
+		t.Fatal("transferring tasks to another family's group must fail")
+	}
+	if err := svc.DeleteGroup(ctx, sourceID, &targetID); err != nil {
+		t.Fatalf("delete group with task transfer should succeed: %v", err)
+	}
+
+	var taskAfter repository.TaskModel
+	if err := db.Where("id = ?", task.ID).First(&taskAfter).Error; err != nil {
+		t.Fatalf("reload task: %v", err)
+	}
+	if !taskAfter.GroupID.Valid || taskAfter.GroupID.String != target.ID {
+		t.Fatalf("task group_id = %q, want %q", taskAfter.GroupID.String, target.ID)
+	}
+	var todoAfter repository.TodoModel
+	if err := db.Where("id = ?", todo.ID).First(&todoAfter).Error; err != nil {
+		t.Fatalf("reload todo: %v", err)
+	}
+	if !todoAfter.GroupID.Valid || todoAfter.GroupID.String != target.ID {
+		t.Fatalf("todo group_id = %q, want %q", todoAfter.GroupID.String, target.ID)
+	}
+
+	var groupCount int64
+	if err := db.Model(&repository.FamilyGroupModel{}).Where("id = ?", g.ID).Count(&groupCount).Error; err != nil || groupCount != 0 {
+		t.Fatalf("source group should be deleted, count=%d err=%v", groupCount, err)
 	}
 }

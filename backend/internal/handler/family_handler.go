@@ -267,7 +267,16 @@ func (h *FamilyHandlers) DeleteGroup(c *gin.Context) {
 		badRequest(c, "invalid group_id")
 		return
 	}
-	if err := h.C.DeleteGroup(userCtx(c), groupID); err != nil {
+	var transferGroupID *uuid.UUID
+	if raw := c.Query("transfer_to_group_id"); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			badRequest(c, "invalid transfer_to_group_id")
+			return
+		}
+		transferGroupID = &id
+	}
+	if err := h.C.DeleteGroup(userCtx(c), groupID, transferGroupID); err != nil {
 		serverError(c, err)
 		return
 	}

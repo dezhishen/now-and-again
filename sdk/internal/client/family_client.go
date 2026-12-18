@@ -113,8 +113,12 @@ func (c *FamilyClient) ListGroups(ctx context.Context, familyID uuid.UUID, name 
 	return groups, nil
 }
 
-func (c *FamilyClient) DeleteGroup(ctx context.Context, groupID uuid.UUID) error {
-	return c.http.do("DELETE", fmt.Sprintf("/api/groups/%s", groupID), nil, nil)
+func (c *FamilyClient) DeleteGroup(ctx context.Context, groupID uuid.UUID, transferGroupID *uuid.UUID) error {
+	path := fmt.Sprintf("/api/groups/%s", groupID)
+	if transferGroupID != nil {
+		path += "?transfer_to_group_id=" + url.QueryEscape(transferGroupID.String())
+	}
+	return c.http.do("DELETE", path, nil, nil)
 }
 
 func (c *FamilyClient) JoinGroup(ctx context.Context, groupID uuid.UUID) (*types.FamilyGroupMember, error) {

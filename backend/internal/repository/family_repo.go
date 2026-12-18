@@ -121,15 +121,21 @@ func (r *FamilyRepo) ListGroups(familyID, name string) ([]FamilyGroupModel, erro
 	return groups, err
 }
 
-func (r *FamilyRepo) DeleteGroup(id string) error {
+func (r *FamilyRepo) DeleteGroup(id string, transferGroupID *string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		// Remove dangling references before deleting the group itself.
-		if err := tx.Model(&TaskModel{}).Where("group_id = ?", id).Update("group_id", nil).Error; err != nil {
+		// Move tasks/todos to the selected group, or clear their group when
+		// transferGroupID is nil (setting the group to empty).
+		var newGroupID any
+		if transferGroupID != nil && *transferGroupID != "" {
+			newGroupID = *transferGroupID
+		}
+		if err := tx.Model(&TaskModel{}).Where("group_id = ?", id).Update("group_id", newGroupID).Error; err != nil {
 			return err
 		}
-		if err := tx.Model(&TodoModel{}).Where("group_id = ?", id).Update("group_id", nil).Error; err != nil {
+		if err := tx.Model(&TodoModel{}).Where("group_id = ?", id).Update("group_id", newGroupID).Error; err != nil {
 			return err
 		}
+		// ICS feed filters cannot reference a deleted group; reset them to all tasks.
 		if err := tx.Model(&IcsFeedModel{}).Where("filter_group_id = ?", id).Update("filter_group_id", "").Error; err != nil {
 			return err
 		}

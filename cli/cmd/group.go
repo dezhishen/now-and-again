@@ -6,6 +6,7 @@ import (
 
 	"github.com/dezhishen/now-and-again/cli/internal/action"
 	"github.com/dezhishen/now-and-again/cli/internal/resolver"
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
 
@@ -126,6 +127,7 @@ var groupDeleteCmd = &cobra.Command{
 	Use:   "delete",
 	Short: "删除小组（支持名称或ID）",
 	Example: `  na group delete --name "小孩"
+  na group delete --name "小孩" --transfer-to "大人"
   na group delete --id abc123`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := autoEnsureFamily(); err != nil {
@@ -145,7 +147,20 @@ var groupDeleteCmd = &cobra.Command{
 				return err
 			}
 		}
-		if err := na.DeleteGroup(context.Background(), gid); err != nil {
+		transferTo, _ := cmd.Flags().GetString("transfer-to")
+		var transferID string
+		if transferTo != "" {
+			if _, parseErr := uuid.Parse(transferTo); parseErr == nil {
+				transferID = transferTo
+			} else {
+				resolved, err := resolver.NewCache().ResolveGroupID(context.Background(), na, transferTo)
+				if err != nil {
+					return fmt.Errorf("--transfer-to: %w", err)
+				}
+				transferID = resolved
+			}
+		}
+		if err := na.DeleteGroup(context.Background(), gid, transferID); err != nil {
 			return err
 		}
 		action.Println("🗑️  已删除小组")
@@ -203,6 +218,7 @@ func init() {
 
 	groupDeleteCmd.Flags().String("name", "", "小组名称")
 	groupDeleteCmd.Flags().String("id", "", "小组ID（完整UUID或≥3位前缀）")
+	groupDeleteCmd.Flags().String("transfer-to", "", "将任务和待办转移到指定小组（名称或ID），不指定则设置为空")
 
 	groupMembersCmd.Flags().String("name", "", "小组名称")
 	groupMembersCmd.Flags().String("id", "", "小组ID（完整UUID或≥3位前缀）")

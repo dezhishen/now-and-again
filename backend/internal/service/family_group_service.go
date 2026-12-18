@@ -52,7 +52,7 @@ func (s *FamilyService) ListGroups(ctx context.Context, familyID uuid.UUID, name
 	return result, nil
 }
 
-func (s *FamilyService) DeleteGroup(ctx context.Context, groupID uuid.UUID) error {
+func (s *FamilyService) DeleteGroup(ctx context.Context, groupID uuid.UUID, transferGroupID *uuid.UUID) error {
 	g, err := s.groupInActiveFamily(ctx, groupID)
 	if err != nil {
 		return err
@@ -64,7 +64,20 @@ func (s *FamilyService) DeleteGroup(ctx context.Context, groupID uuid.UUID) erro
 			return apperr.Forbidden("only group creator or family owner/admin can delete group")
 		}
 	}
-	return s.repo.DeleteGroup(groupID.String())
+
+	var transferID *string
+	if transferGroupID != nil {
+		if *transferGroupID == groupID {
+			return apperr.Validation("cannot transfer tasks to the group being deleted")
+		}
+		target, err := s.repo.FindGroupByID(transferGroupID.String())
+		if err != nil || target.FamilyID != g.FamilyID {
+			return apperr.NotFound("transfer target group not found")
+		}
+		id := transferGroupID.String()
+		transferID = &id
+	}
+	return s.repo.DeleteGroup(groupID.String(), transferID)
 }
 
 func (s *FamilyService) JoinGroup(ctx context.Context, groupID uuid.UUID) (*types.FamilyGroupMember, error) {

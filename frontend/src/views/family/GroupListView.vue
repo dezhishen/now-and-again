@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {inject, onMounted, ref, type Ref, watch} from 'vue'
+import {computed, inject, onMounted, ref, type Ref, watch} from 'vue'
 import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { api } from '@/api/client'
@@ -40,6 +40,14 @@ const manageTab = ref<'members' | 'requests'>('members')
 const manageDetail = ref<GroupDetail | null>(null)
 const manageLoading = ref(false)
 const isFamilyAdmin = ref(false)
+
+// Delete group modal
+const deleteTarget = ref<FamilyGroup | null>(null)
+const transferGroupID = ref('')
+const deleting = ref(false)
+const deleteTransferTargets = computed(() =>
+  groups.value.filter(g => g.id !== deleteTarget.value?.id),
+)
 
 onMounted(() => { withLoading(loadGroups) })
 
@@ -120,19 +128,41 @@ async function leaveGroup(groupId: string) {
   finally { loading.value[groupId] = false }
 }
 
-async function deleteGroup(groupId: string, name: string) {
-  if (!await useConfirm(t('groups.deleteConfirm', { name }))) return
-  loading.value[groupId] = true
+function openDeleteGroup(group: FamilyGroup) {
+  transferGroupID.value = ''
+  deleteTarget.value = group
+}
+
+function closeDeleteGroup() {
+  if (deleting.value) return
+  deleteTarget.value = null
+  transferGroupID.value = ''
+}
+
+async function confirmDeleteGroup() {
+  const group = deleteTarget.value
+  if (!group || deleting.value) return
+  deleting.value = true
+  loading.value[group.id] = true
   try {
-    await api.delete('/groups/' + groupId)
-    groups.value = groups.value.filter(g => g.id !== groupId)
-    delete memberCache.value[groupId]
-    if (manageGroupId.value === groupId) {
+    let path = '/groups/' + group.id
+    if (transferGroupID.value) {
+      path += '?transfer_to_group_id=' + encodeURIComponent(transferGroupID.value)
+    }
+    await api.delete(path)
+    groups.value = groups.value.filter(g => g.id !== group.id)
+    delete memberCache.value[group.id]
+    if (manageGroupId.value === group.id) {
       manageDetail.value = null
       manageGroupId.value = ''
     }
+    deleteTarget.value = null
+    transferGroupID.value = ''
   } catch (e: any) { setError(e) }
-  finally { loading.value[groupId] = false }
+  finally {
+    deleting.value = false
+    loading.value[group.id] = false
+  }
 }
 
 async function reviewRequest(userId: string, action: 'active' | 'rejected') {
@@ -211,7 +241,7 @@ async function removeMember(userId: string) {
           <button v-if="!isMember(g.id)" class="flex-1 btn-primary text-xs" :disabled="loading[g.id]" @click="joinGroup(g.id)">{{ t('groups.join') }}</button>
           <button v-if="isMember(g.id) && !isGroupOwnerOf(g.id)" class="flex-1 btn-secondary text-xs" :disabled="loading[g.id]" @click="leaveGroup(g.id)">{{ t('groups.leave') }}</button>
           <button v-if="isGroupAdmin(g.id)" class="flex-1 btn-secondary text-xs" :disabled="loading[g.id]" @click="openManage(g.id)">{{ t('groups.manage') }}</button>
-          <button v-if="isGroupAdmin(g.id)" class="btn-secondary text-xs text-danger" :disabled="loading[g.id]" @click="deleteGroup(g.id, g.name)">{{ t('groups.delete') }}</button>
+          <button v-if="isGroupAdmin(g.id)" class="btn-secondary text-xs text-danger" :disabled="loading[g.id]" @click="openDeleteGroup(g)">{{ t('groups.delete') }}</button>
         </div>
       </div>
     </div>
@@ -286,6 +316,30 @@ async function removeMember(userId: string) {
               </div>
             </div>
           </template>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- Delete Group Modal -->
+    <Teleport to="body">
+      <div v-if="deleteTarget" class="modal-overlay" v-esc="closeDeleteGroup">
+        <div class="modal-panel max-w-md">
+          <h4 class="modal-title mb-3">{{ t('groups.deleteTitle') }}</h4>
+          <p class="text-sm text-gray-600 dark:text-gray-300">
+            {{ t('groups.deleteConfirm', { name: deleteTarget.name }) }}
+          </p>
+          <p class="form-hint mt-2">{{ t('groups.deleteTransferHint') }}</p>
+          <label class="form-label mt-4">{{ t('groups.deleteTransferLabel') }}</label>
+          <select v-model="transferGroupID" class="input">
+            <option value="">{{ t('groups.deleteTransferEmpty') }}</option>
+            <option v-for="g in deleteTransferTargets" :key="g.id" :value="g.id">{{ g.name }}</option>
+          </select>
+          <div class="modal-footer">
+            <button class="btn-secondary text-sm" :disabled="deleting" @click="closeDeleteGroup">{{ t('confirm.cancel') }}</button>
+            <button class="btn-danger text-sm" :disabled="deleting" @click="confirmDeleteGroup">
+              {{ deleting ? t('app.submitting') : t('groups.deleteAction') }}
+            </button>
+          </div>
         </div>
       </div>
     </Teleport>

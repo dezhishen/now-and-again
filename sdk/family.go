@@ -134,12 +134,22 @@ func (na *NA) ListGroups(ctx context.Context, name string) ([]types.FamilyGroup,
 }
 
 // DeleteGroup deletes a group in the active family.
-func (na *NA) DeleteGroup(ctx context.Context, groupID string) error {
+// Optional transferGroupID moves tasks/todos in the group to another group;
+// otherwise their group assignment is cleared.
+func (na *NA) DeleteGroup(ctx context.Context, groupID string, transferGroupID ...string) error {
 	gid, err := uuid.Parse(groupID)
 	if err != nil {
 		return fmt.Errorf("invalid group id: %w", err)
 	}
-	return na.Family.DeleteGroup(ctx, gid)
+	var transfer *uuid.UUID
+	if len(transferGroupID) > 0 && transferGroupID[0] != "" {
+		tid, err := uuid.Parse(transferGroupID[0])
+		if err != nil {
+			return fmt.Errorf("invalid transfer group id: %w", err)
+		}
+		transfer = &tid
+	}
+	return na.Family.DeleteGroup(ctx, gid, transfer)
 }
 
 // JoinGroup sends a request to join a group in the active family.

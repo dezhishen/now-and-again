@@ -80,7 +80,7 @@
 |------|------|------|------|
 | POST | `/api/groups` | JWT/APIKey | 创建小组 |
 | GET | `/api/groups` | JWT/APIKey | 小组列表 |
-| DELETE | `/api/groups/:group_id` | JWT/APIKey | 删除小组（组长或家庭管理员） |
+| DELETE | `/api/groups/:group_id` | JWT/APIKey | 删除小组（组长或家庭管理员）；可选 `?transfer_to_group_id=` 转移任务，缺省设置为空 |
 | POST | `/api/groups/:group_id/join` | JWT/APIKey | 加入小组 |
 | POST | `/api/groups/:group_id/leave` | JWT/APIKey | 离开小组 |
 | GET | `/api/groups/:group_id/members` | JWT/APIKey | 小组成员 |
