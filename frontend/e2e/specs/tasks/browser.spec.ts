@@ -28,7 +28,7 @@ test.describe('任务创建', () => {
     await expect(page.locator(`[data-testid="task-card"][data-task-name="${name}"]`)).toBeVisible({ timeout: 10000 });
     const t = db.findTask(name);
     expect(t).toBeTruthy();
-    expect(t.kind).toBe('simple');
+    expect(t?.kind).toBe('simple');
   });
 
   test('simple: 创建时指定 duration → DB 验证', async ({ page }) => {
@@ -42,7 +42,7 @@ test.describe('任务创建', () => {
     await expect(page.locator(`[data-testid="task-card"][data-task-name="${name}"]`)).toBeVisible({ timeout: 10000 });
     const t = db.findTask(name);
     expect(t).toBeTruthy();
-    expect(t.duration).toBe('2h');
+    expect(t?.duration).toBe('2h');
   });
 
   test('inspection: 创建→DB 验证', async ({ page }) => {
@@ -72,7 +72,7 @@ test.describe('任务创建', () => {
     await page.locator('[data-testid="task-submit"]').click();
     const t = db.findTask(name);
     expect(t?.kind).toBe('chain');
-    const steps = db.getChainSteps(t.id);
+    const steps = db.getChainSteps(t!.id);
     expect(steps.length).toBe(2);
     const sub1 = db.findTaskById(steps[0].child_task_id);
     const sub2 = db.findTaskById(steps[1].child_task_id);
@@ -103,7 +103,7 @@ test.describe('待办流程', () => {
     await page.waitForTimeout(1500);
 
     // Verify todo was created in DB
-    const todos = db.getTodos(t.id);
+    const todos = db.getTodos(t!.id);
     expect(todos.some((x: any) => x.status === 'pending')).toBeTruthy();
   });
 });

@@ -160,6 +160,8 @@ function scanSourceFiles(dir: string): KeyUsage[] {
     if (ext !== '.vue' && ext !== '.ts' && ext !== '.tsx') return
     // Don't scan locale files themselves (they contain values, not key usages)
     if (filePath.includes('/i18n/locales/')) return
+    // Test files may reference intentional fixture keys that are not real translations
+    if (filePath.includes('/__tests__/') || /\.(test|spec)\.(ts|tsx)$/.test(filePath)) return
 
     const rawContent = readFileSync(filePath, 'utf-8')
     const content = stripComments(rawContent)
