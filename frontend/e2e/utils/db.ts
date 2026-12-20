@@ -90,6 +90,37 @@ export const db = {
     return sql("SELECT id, task_id, sort_order, name, kind, child_task_id FROM chain_steps WHERE task_id = '" + rootTaskId + "' ORDER BY sort_order");
   },
 
+
+  /** List hook delivery logs for a task, optionally filtered by event. */
+  getHookLogs(taskId: string, event?: string): Record<string, any>[] {
+    const safeTask = taskId.replace(/'/g, "''");
+    let query = "SELECT * FROM hook_logs WHERE task_id = '" + safeTask + "'";
+    if (event) {
+      const safeEvent = event.replace(/'/g, "''");
+      query += " AND event = '" + safeEvent + "'";
+    }
+    query += ' ORDER BY created_at ASC';
+    return sql(query);
+  },
+
+  /** List all hook delivery logs for a family. */
+  getHookLogsByFamily(familyId: string): Record<string, any>[] {
+    const safe = familyId.replace(/'/g, "''");
+    return sql("SELECT * FROM hook_logs WHERE family_id = '" + safe + "' ORDER BY created_at ASC");
+  },
+
+  /** List task logs for a task. */
+  getTaskLogs(taskId: string): Record<string, any>[] {
+    const safe = taskId.replace(/'/g, "''");
+    return sql("SELECT * FROM task_logs WHERE task_id = '" + safe + "' ORDER BY created_at ASC");
+  },
+
+  /** List persisted webhook rows for a family. */
+  getWebhooks(familyId: string): Record<string, any>[] {
+    const safe = familyId.replace(/'/g, "''");
+    return sql("SELECT * FROM webhooks WHERE family_id = '" + safe + "' ORDER BY sort_order ASC, created_at ASC");
+  },
+
   /** Find a personal notification channel by exact name */
   findNotificationChannel(name: string): Record<string, any> | null {
     const safe = name.replace(/'/g, "''");
