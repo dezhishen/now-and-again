@@ -8,7 +8,7 @@ import { useToast } from '@/composables/useToast'
 import { useLoading } from '@/composables/useLoading'
 import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
-import NotificationEventSettings from '@/components/NotificationEventSettings.vue'
+import NotificationEventSettingsModal from '@/components/NotificationEventSettingsModal.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PageContainer from '@/components/PageContainer.vue'
 import { getTodoActions, getTodoInfo, getTodoBadgeKey } from '@/composables/useTaskKinds'
@@ -28,6 +28,7 @@ const toast = useToast()
 const refreshKey = inject<Ref<string>>('refreshKey', ref(''))
 
 const activeTab = ref<'todos' | 'overview'>('todos')
+const notificationSettingsModalRef = ref<InstanceType<typeof NotificationEventSettingsModal> | null>(null)
 const { loading, withLoading } = useLoading()
 const { error, setError, clearError } = useErrorHandler()
 const overview = ref<UserOverview | null>(null)
@@ -193,15 +194,11 @@ onMounted(() => { loadAll() })
     <LoadingSpinner :text="t('app.loading')" v-if="loading" />
 
     <template v-else>
-    <PageHeader :title="t('dashboard.heading')" />
-
-    <NotificationEventSettings
-      class="mb-4"
-      module-id="todo"
-      :events="['todo_due_soon', 'todo_overdue', 'daily_digest']"
-      title-key="settingsPage.todoNotificationTitle"
-      hint-key="settingsPage.todoNotificationHint"
-    />
+    <PageHeader :title="t('dashboard.heading')">
+      <template #actions>
+        <button class="btn-secondary text-sm" data-testid="notification-settings-btn-todo" @click="notificationSettingsModalRef?.open()">🔔 {{ t('settingsPage.notificationConfigButton') }}</button>
+      </template>
+    </PageHeader>
 
     <!-- Tabs -->
     <div class="tabs">
@@ -370,6 +367,14 @@ onMounted(() => { loadAll() })
     </div>
 
     </template>
+
+    <NotificationEventSettingsModal
+      ref="notificationSettingsModalRef"
+      module-id="todo"
+      :events="['todo_due_soon', 'todo_overdue', 'daily_digest']"
+      title-key="settingsPage.todoNotificationTitle"
+      hint-key="settingsPage.todoNotificationHint"
+    />
 
     <!-- Remark Modal -->
     <Teleport to="body">

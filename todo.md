@@ -321,7 +321,7 @@
 
 ## 范围与约束
 
-- 渠道与通知设置均为**个人（用户）级**；个人中心 `/profile` 仅提供渠道管理与全局默认设置（总开关、默认渠道、默认免打扰）；事件独立配置 UI 下沉到对应业务模块并直接展示在页面顶部：首页（`todo_due_soon`/`todo_overdue`/`daily_digest`）、任务页（`chain_next_todo`）、家庭管理页（家庭加入/结果）、小组列表页（小组加入/结果）。
+- 渠道与通知设置均为**个人（用户）级**；个人中心 `/profile` 仅提供渠道管理与全局默认设置（总开关、默认渠道、默认免打扰）；事件独立配置 UI 下沉到对应业务模块，通过各模块页顶部的"通知配置"按钮打开弹窗：首页（`todo_due_soon`/`todo_overdue`/`daily_digest`）、任务页（`chain_next_todo`）、家庭管理页（家庭加入/结果）、小组列表页（小组加入/结果）。
 - 移除任务级通知设置入口（任务表单）与家庭级通知配置入口（家庭设置页通知 Tab）；家庭设置仅保留家庭 Webhook。
 - v10 将事件配置从全局 `notification_settings` 拆到 `notification_event_settings`：每个事件独立开关、渠道覆盖、可选免打扰覆盖（继承/覆盖/可关闭）与自定义 `options`；全局设置仅作为总开关和默认渠道/免打扰回退。
 - 渠道仍为插件化能力：公共包 `backend/pkg/notification` 定义 `Channel` 与注册表；新增渠道只需实现插件并在 `pkg/notification/builtin/` 空白导入，核心服务不硬编码渠道类型。
@@ -359,7 +359,7 @@
 
 ## 前端
 
-- [x] 个人中心集成 `NotificationChannelManager`（按插件 Schema 动态渲染配置表单、测试发送）与 `NotificationSettingEditor`（仅全局总开关/默认渠道/默认免打扰）；新增复用组件 `NotificationEventSettings` 并直接嵌入页面顶部（todo、chain、family、group），按事件目录动态渲染开关、渠道覆盖、可选免打扰覆盖与自定义参数，各模块仅保存本模块事件。
+- [x] 个人中心集成 `NotificationChannelManager`（按插件 Schema 动态渲染配置表单、测试发送）与 `NotificationSettingEditor`（仅全局总开关/默认渠道/默认免打扰）；新增复用组件 `NotificationEventSettings` 与弹窗包装 `NotificationEventSettingsModal`，通过页头按钮在待办、任务、家庭、小组模块内打开，按事件目录动态渲染开关、渠道覆盖、可选免打扰覆盖与自定义参数，各模块仅保存本模块事件。
 - [x] 移除任务表单通知设置与家庭设置页通知配置入口。
 - [x] 类型、中英文 i18n、前端单测同步更新。
 

@@ -189,6 +189,7 @@ export default {
     notificationDefaultChannelsHint: '事件未单独选择渠道时使用这些默认渠道。',
     notificationChannelsSelect: '通知渠道',
     notificationNoChannels: '暂无可用渠道，请先在上方添加并启用通知渠道。',
+    notificationConfigButton: '通知配置',
     notificationEvents: '独立事件设置',
     notificationEventsHint: '每个事件独立保存开关、渠道、免打扰覆盖与自定义参数。',
     eventFamilyJoinRequest: '家庭加入申请（通知审批人）',

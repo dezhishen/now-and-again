@@ -185,6 +185,7 @@ export default {
     notificationDefaultChannelsHint: 'Used when an event does not select its own channels.',
     notificationChannelsSelect: 'Delivery channels',
     notificationNoChannels: 'No enabled channels. Add and enable one above first.',
+    notificationConfigButton: 'Notification Settings',
     notificationEvents: 'Independent event settings',
     notificationEventsHint: 'Each event stores its own switch, channels, quiet-hours override and custom options.',
     eventFamilyJoinRequest: 'Family join request (notify reviewers)',

@@ -110,7 +110,36 @@ test.describe('个人通知', () => {
     expect(db.findNotificationChannel(editedName)).toBeNull();
   });
 
-  test('全局默认留在个人中心，事件通知配置直接展示在待办/任务/家庭/小组模块顶部并独立持久化', async ({ page }) => {
+  test('待办/任务/家庭/小组的通知配置按钮打开弹窗并可关闭或按 Esc 收起', async ({ page }) => {
+    await uiLogin(page);
+    await ensureFamily(page);
+    const profile = new ProfilePage(page);
+
+    const modules: Array<{ route: string; moduleId: string; title: string }> = [
+      { route: '/family', moduleId: 'todo', title: '待办通知设置' },
+      { route: '/family/tasks', moduleId: 'chain', title: '任务链下一步通知' },
+      { route: '/family/groups', moduleId: 'group', title: '小组加入通知' },
+      { route: '/families', moduleId: 'family', title: '家庭加入通知' },
+    ];
+
+    for (const item of modules) {
+      await page.goto(item.route);
+      await expect(profile.eventSettingsSection(item.moduleId)).toHaveCount(0);
+      await profile.openEventSettings(item.moduleId);
+      await expect(profile.eventSettingsModal(item.moduleId)).toContainText(item.title);
+      await expect(profile.eventSettingsSection(item.moduleId)).toBeVisible({ timeout: 15000 });
+      await profile.closeEventSettings(item.moduleId);
+      await expect(profile.eventSettingsSection(item.moduleId)).toHaveCount(0);
+    }
+
+    await page.goto('/family');
+    await profile.openEventSettings('todo');
+    await page.keyboard.press('Escape');
+    await expect(profile.eventSettingsModal('todo')).toBeHidden();
+    await expect(profile.eventSettingsSection('todo')).toHaveCount(0);
+  });
+
+  test('全局默认留在个人中心，事件通知配置通过待办/任务/家庭/小组模块按钮弹窗独立持久化', async ({ page }) => {
     await api.login('admin', '12345678');
     const name = uname('Setting');
     const dueSoonName = uname('DueSoonChannel');
@@ -179,9 +208,11 @@ test.describe('个人通知', () => {
     expect(globalSetting).not.toHaveProperty('reminder_lead_minutes');
     expect(globalSetting).not.toHaveProperty('digest_time');
 
-    // ── Todo module: event notification settings shown directly at the top ──
+    // ── Todo module: event notification settings open from the header button ──
     await ensureFamily(page);
     await expect(page.locator('[data-testid="dashboard-tab-notifications"]')).toHaveCount(0);
+    await expect(profile.eventSettingsSection('todo')).toHaveCount(0);
+    await profile.openEventSettings('todo');
     await expect(profile.eventSettingsSection('todo')).toBeVisible({ timeout: 15000 });
     await expect(profile.eventSettingsSection('chain')).toHaveCount(0);
     await expect(profile.eventSettingsSection('group')).toHaveCount(0);
@@ -204,6 +235,7 @@ test.describe('个人通知', () => {
     await profile.eventOption('todo', 'daily_digest', 'include_undated').check();
     await profile.eventOption('todo', 'daily_digest', 'max_items').fill('5');
     await profile.eventSaveButton('todo').click();
+    await profile.closeEventSettings('todo');
 
     await expect.poll(async () => {
       const catalog = unwrap((await api.request('GET', '/users/me/notification-event-settings')).data);
@@ -251,6 +283,8 @@ test.describe('个人通知', () => {
 
     await page.reload();
     await expect(page.locator('[data-testid="dashboard-tab-notifications"]')).toHaveCount(0);
+    await expect(profile.eventSettingsSection('todo')).toHaveCount(0);
+    await profile.openEventSettings('todo');
     await expect(profile.eventSettingsSection('todo')).toBeVisible({ timeout: 15000 });
     await expect(profile.eventChannelCheckbox('todo', 'todo_due_soon', dueSoonChannel.id)).toBeChecked();
     await expect(profile.eventOption('todo', 'todo_due_soon', 'lead_minutes')).toHaveValue('30');
@@ -265,9 +299,12 @@ test.describe('个人通知', () => {
 
     // ── Task module: chain next-step notification ──
     await page.goto('/family/tasks');
+    await expect(profile.eventSettingsSection('chain')).toHaveCount(0);
+    await profile.openEventSettings('chain');
     await expect(profile.eventSettingsSection('chain')).toBeVisible({ timeout: 15000 });
     await profile.eventChannelCheckbox('chain', 'chain_next_todo', dueSoonChannel.id).check();
     await profile.eventSaveButton('chain').click();
+    await profile.closeEventSettings('chain');
     await expect.poll(async () => {
       const data = unwrap((await api.request('GET', '/users/me/notification-event-settings')).data);
       const item = (data.settings || []).find((s: any) => s.event === 'chain_next_todo');
@@ -276,10 +313,13 @@ test.describe('个人通知', () => {
 
     // ── Group/user-group module: independent group join events ──
     await page.goto('/family/groups');
+    await expect(profile.eventSettingsSection('group')).toHaveCount(0);
+    await profile.openEventSettings('group');
     await expect(profile.eventSettingsSection('group')).toBeVisible({ timeout: 15000 });
     await profile.eventCheckbox('group', 'group_join_request').uncheck();
     await profile.eventChannelCheckbox('group', 'group_join_result', dueSoonChannel.id).check();
     await profile.eventSaveButton('group').click();
+    await profile.closeEventSettings('group');
     await expect.poll(async () => {
       const data = unwrap((await api.request('GET', '/users/me/notification-event-settings')).data);
       const byId = new Map<string, any>((data.settings || []).map((s: any) => [s.event, s]));
@@ -291,10 +331,13 @@ test.describe('个人通知', () => {
 
     // ── Family management module: independent family join events ──
     await page.goto('/families');
+    await expect(profile.eventSettingsSection('family')).toHaveCount(0);
+    await profile.openEventSettings('family');
     await expect(profile.eventSettingsSection('family')).toBeVisible({ timeout: 15000 });
     await profile.eventCheckbox('family', 'family_join_request').uncheck();
     await profile.eventChannelCheckbox('family', 'family_join_result', dueSoonChannel.id).check();
     await profile.eventSaveButton('family').click();
+    await profile.closeEventSettings('family');
     await expect.poll(async () => {
       const data = unwrap((await api.request('GET', '/users/me/notification-event-settings')).data);
       const byId = new Map<string, any>((data.settings || []).map((s: any) => [s.event, s]));

@@ -12,7 +12,7 @@ import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PageContainer from '@/components/PageContainer.vue'
-import NotificationEventSettings from '@/components/NotificationEventSettings.vue'
+import NotificationEventSettingsModal from '@/components/NotificationEventSettingsModal.vue'
 import type { Family } from '@/types'
 
 const { t } = useI18n()
@@ -23,6 +23,7 @@ const auth = useAuthStore()
 const families = ref<Family[]>([])
 const loading = ref(true)
 const showCreate = ref(false)
+const notificationSettingsModalRef = ref<InstanceType<typeof NotificationEventSettingsModal> | null>(null)
 const familyName = ref('')
 const inviteCode = ref('')
 
@@ -109,6 +110,7 @@ async function restoreFamily(family: Family) {
   <PageContainer>
     <PageHeader :title="t('familyManage.heading')">
       <template #actions>
+        <button class="btn-secondary" data-testid="notification-settings-btn-family" @click="notificationSettingsModalRef?.open()">🔔 {{ t('settingsPage.notificationConfigButton') }}</button>
         <button v-if="!hasCreatedFamily" class="btn-primary" data-testid="family-create-toggle" @click="showCreate = !showCreate">
           {{ showCreate ? t('home.cancel') : '+ ' + t('home.createFamily') }}
         </button>
@@ -117,14 +119,6 @@ async function restoreFamily(family: Family) {
 
       <LoadingSpinner :text="t('app.loading')" v-if="loading" />
       <div v-if="!loading">
-        <NotificationEventSettings
-          class="mb-4"
-          module-id="family"
-          :events="['family_join_request', 'family_join_result']"
-          title-key="settingsPage.familyNotificationTitle"
-          hint-key="settingsPage.familyNotificationHint"
-        />
-
         <div v-if="showCreate" class="card mb-4 flex flex-col sm:flex-row gap-2">
           <input v-model="familyName" data-testid="family-name-input" class="input flex-1" :placeholder="t('home.familyName')" @keyup.enter="createFamily" />
           <button class="btn-primary" data-testid="family-create-submit" @click="createFamily">{{ t('home.create') }}</button>
@@ -213,5 +207,12 @@ async function restoreFamily(family: Family) {
         </div>
 
       </div>
+    <NotificationEventSettingsModal
+      ref="notificationSettingsModalRef"
+      module-id="family"
+      :events="['family_join_request', 'family_join_result']"
+      title-key="settingsPage.familyNotificationTitle"
+      hint-key="settingsPage.familyNotificationHint"
+    />
   </PageContainer>
 </template>

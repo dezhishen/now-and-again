@@ -12,7 +12,7 @@ import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PageContainer from '@/components/PageContainer.vue'
-import NotificationEventSettings from '@/components/NotificationEventSettings.vue'
+import NotificationEventSettingsModal from '@/components/NotificationEventSettingsModal.vue'
 import { scheduleLabel } from '@/components/schedule/registry'
 import { archivedFilterActions, disabledFilterActions, getTriStateFilterAction, type TriStateFilter } from '@/composables/useTriStateFilters'
 import { useConfirm } from '@/composables/useConfirm'
@@ -43,6 +43,7 @@ const locations = ref<{ id: string; name: string; color: string; floor_plan_id?:
 const { loading, withLoading } = useLoading()
 
 const taskFormRef = ref<InstanceType<typeof TaskFormModal> | null>(null)
+const notificationSettingsModalRef = ref<InstanceType<typeof NotificationEventSettingsModal> | null>(null)
 const logModalRef = ref<InstanceType<typeof TaskLogModal> | null>(null)
 const showTemplatePicker = ref(false)
 
@@ -159,18 +160,11 @@ function scheduleSummary(task: Task): string {
     <template v-else>
       <ErrorDisplay :error="error" @close="clearError" />
 
-      <NotificationEventSettings
-        class="mb-4"
-        module-id="chain"
-        :events="['chain_next_todo']"
-        title-key="settingsPage.chainNotificationTitle"
-        hint-key="settingsPage.chainNotificationHint"
-      />
-
       <!-- Content -->
       <div>
         <PageHeader :title="t('nav.tasks')">
           <template #actions>
+            <button class="btn-secondary text-sm" data-testid="notification-settings-btn-chain" @click="notificationSettingsModalRef?.open()">🔔 {{ t('settingsPage.notificationConfigButton') }}</button>
             <button class="btn-primary text-sm" data-testid="task-create-btn" @click="openCreate()">+ {{ t('taskKind.create') }}</button>
             <button class="btn-secondary text-sm" data-testid="task-template-btn" @click="showTemplatePicker = true">📋 从模板创建</button>
           </template>
@@ -220,6 +214,15 @@ function scheduleSummary(task: Task): string {
       :locations="locations"
       :groups="groups"
       @saved="loadTasks"
+    />
+
+    <!-- Notification Settings Modal -->
+    <NotificationEventSettingsModal
+      ref="notificationSettingsModalRef"
+      module-id="chain"
+      :events="['chain_next_todo']"
+      title-key="settingsPage.chainNotificationTitle"
+      hint-key="settingsPage.chainNotificationHint"
     />
 
     <!-- Template Picker Dialog -->

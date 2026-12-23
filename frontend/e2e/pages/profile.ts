@@ -99,6 +99,20 @@ export class ProfilePage extends BasePage {
     return this.page.locator(`[data-testid="notification-event-settings-save-${moduleId}"]`);
   }
 
+  eventSettingsModal(moduleId: string): Locator {
+    return this.page.locator(`[data-testid="notification-settings-modal-${moduleId}"]`);
+  }
+
+  async openEventSettings(moduleId: string): Promise<void> {
+    await this.page.locator(`[data-testid="notification-settings-btn-${moduleId}"]`).click();
+    await expect(this.eventSettingsModal(moduleId)).toBeVisible();
+  }
+
+  async closeEventSettings(moduleId: string): Promise<void> {
+    await this.page.locator(`[data-testid="notification-settings-close-${moduleId}"]`).click();
+    await expect(this.eventSettingsModal(moduleId)).toBeHidden();
+  }
+
   async createEmailChannel(name: string, smtpHost: string = 'smtp.example.com'): Promise<void> {
     await this.addChannelButton.click();
     await expect(this.channelModal).toBeVisible();

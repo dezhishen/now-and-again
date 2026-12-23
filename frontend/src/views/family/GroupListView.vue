@@ -10,7 +10,7 @@ import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PageContainer from '@/components/PageContainer.vue'
-import NotificationEventSettings from '@/components/NotificationEventSettings.vue'
+import NotificationEventSettingsModal from '@/components/NotificationEventSettingsModal.vue'
 import { getFamilyRoleDef } from '@/composables/useFamilyRoles'
 import type { FamilyGroup, FamilyGroupMember } from '@/types'
 
@@ -24,6 +24,7 @@ watch(refreshKey, (newVal) => { if (newVal === 'groups') withLoading(loadGroups)
 const groups = ref<FamilyGroup[]>([])
 const { loading: pageLoading, withLoading } = useLoading()
 const showCreate = ref(false)
+const notificationSettingsModalRef = ref<InstanceType<typeof NotificationEventSettingsModal> | null>(null)
 const newName = ref('')
 const newDesc = ref('')
 const { error, setError, clearError } = useErrorHandler()
@@ -190,6 +191,7 @@ async function removeMember(userId: string) {
   <PageContainer>
     <PageHeader :title="t('groups.heading')">
       <template #actions>
+        <button class="btn-secondary text-sm" data-testid="notification-settings-btn-group" @click="notificationSettingsModalRef?.open()">🔔 {{ t('settingsPage.notificationConfigButton') }}</button>
         <button class="btn-primary text-sm" @click="showCreate = !showCreate">
           {{ showCreate ? t('groups.cancel') : '+ ' + t('groups.create') }}
         </button>
@@ -200,14 +202,6 @@ async function removeMember(userId: string) {
 
     <LoadingSpinner :text="t('app.loading')" v-if="pageLoading" />
     <template v-else>
-
-    <NotificationEventSettings
-      class="mb-4"
-      module-id="group"
-      :events="['group_join_request', 'group_join_result']"
-      title-key="settingsPage.groupNotificationTitle"
-      hint-key="settingsPage.groupNotificationHint"
-    />
 
     <!-- Create form -->
     <div v-if="showCreate" class="card mb-4 flex flex-col gap-2">
@@ -256,6 +250,14 @@ async function removeMember(userId: string) {
     </div>
 
     </template>
+
+    <NotificationEventSettingsModal
+      ref="notificationSettingsModalRef"
+      module-id="group"
+      :events="['group_join_request', 'group_join_result']"
+      title-key="settingsPage.groupNotificationTitle"
+      hint-key="settingsPage.groupNotificationHint"
+    />
 
     <!-- Member Management Modal -->
     <Teleport to="body">
