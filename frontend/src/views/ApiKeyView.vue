@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from '@/i18n'
 import type { I18nKey } from '@/i18n'
 import { api } from '@/api/client'
@@ -16,6 +16,9 @@ const { t } = useI18n()
 
 const keys = ref<ApiKey[]>([])
 const loading = ref(true)
+const searchQuery = ref('')
+const page = ref(1)
+const PAGE_SIZE = 10
 const showCreate = ref(false)
 const newName = ref('')
 const newScopes = ref('')
@@ -58,6 +61,39 @@ for (const g of SCOPE_OPTIONS) {
 }
 
 const scopeGroups = getScopeGroups()
+
+const filteredKeys = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return keys.value
+  return keys.value.filter((k) => {
+    const scopeText = (k.scopes || [])
+      .map((s) => `${s} ${SCOPE_LABELS[s] ? t(SCOPE_LABELS[s]) : ''}`)
+      .join(' ')
+    return `${k.name} ${k.key_prefix} ${scopeText}`.toLowerCase().includes(q)
+  })
+})
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredKeys.value.length / PAGE_SIZE)))
+const pagedKeys = computed(() => filteredKeys.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE))
+const pages = computed(() => {
+  const result: number[] = []
+  const start = Math.max(1, page.value - 2)
+  const end = Math.min(totalPages.value, page.value + 2)
+  for (let i = start; i <= end; i++) result.push(i)
+  return result
+})
+const showingText = computed(() => {
+  const from = (page.value - 1) * PAGE_SIZE + 1
+  const to = Math.min(page.value * PAGE_SIZE, filteredKeys.value.length)
+  return `${t('apiKey.showingFrom')} ${from}-${to} ${t('apiKey.showingOf')} ${filteredKeys.value.length}`
+})
+
+watch(searchQuery, () => { page.value = 1 })
+watch(totalPages, (total) => { if (page.value > total) page.value = total })
+
+function goToPage(p: number) {
+  if (p < 1 || p > totalPages.value) return
+  page.value = p
+}
 
 onMounted(async () => { loading.value = true; await load(); loading.value = false })
 
@@ -160,29 +196,80 @@ async function copyKey() {
       <button class="btn-primary" :disabled="!newName || creating" @click="create">{{ creating ? t('app.creating') : t('apiKey.create') }}</button>
     </div>
 
-    <!-- Key list -->
-    <div v-for="k in keys" :key="k.id" class="card mb-2">
-      <div class="flex items-center justify-between">
-        <div>
-          <span class="font-medium text-sm dark:text-gray-200">{{ k.name }}</span>
-          <code class="text-xs text-gray-400 ml-2">{{ k.key_prefix }}...</code>
+    <!-- Search -->
+    <div class="mb-3">
+      <input
+        v-model="searchQuery"
+        data-testid="apikey-search"
+        type="search"
+        class="input max-w-xs"
+        :placeholder="t('apiKey.searchPlaceholder')"
+      />
+    </div>
+
+    <!-- Key list (fixed-height area so pagination never moves) -->
+    <div
+      data-testid="apikey-list"
+      :class="keys.length ? 'sm:h-[23.5rem]' : ''"
+    >
+      <div v-if="pagedKeys.length" class="grid grid-cols-1 sm:grid-cols-2 gap-2 content-start">
+        <div
+          v-for="k in pagedKeys"
+          :key="k.id"
+          data-testid="apikey-card"
+          class="card !p-3 h-[68px] overflow-hidden"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0 flex items-center gap-2">
+              <span class="font-medium text-sm truncate dark:text-gray-200">{{ k.name }}</span>
+              <code class="text-xs text-gray-400 flex-shrink-0">{{ k.key_prefix }}...</code>
+            </div>
+            <button class="btn-ghost text-xs text-danger flex-shrink-0" @click="revoke(k.id)">{{ t('apiKey.revoke') }}</button>
+          </div>
+          <div class="flex gap-3 mt-1.5 text-xs text-gray-400 overflow-hidden whitespace-nowrap">
+            <span v-if="k.scopes?.length" class="truncate">
+              <span v-for="(s, i) in k.scopes" :key="s">
+                <span v-if="i > 0">, </span>{{ SCOPE_LABELS[s] ? t(SCOPE_LABELS[s]) : s }}
+              </span>
+            </span>
+            <span v-else class="text-primary font-medium flex-shrink-0">{{ t('apiKey.allScopes') }}</span>
+            <span v-if="k.expires_at" class="flex-shrink-0">{{ t('apiKey.expires') }}{{ new Date(k.expires_at).toLocaleDateString() }}</span>
+            <span v-else class="flex-shrink-0">{{ t('apiKey.never') }}</span>
+            <span v-if="k.last_used_at" class="flex-shrink-0">{{ t('apiKey.lastUsed') }}{{ new Date(k.last_used_at).toLocaleDateString() }}</span>
+          </div>
         </div>
-        <button class="btn-ghost text-xs text-danger" @click="revoke(k.id)">{{ t('apiKey.revoke') }}</button>
       </div>
-      <div class="flex gap-3 mt-1.5 text-xs text-gray-400">
-        <span v-if="k.scopes?.length">
-          <span v-for="(s, i) in k.scopes" :key="s">
-            <span v-if="i > 0">, </span>{{ SCOPE_LABELS[s] ? t(SCOPE_LABELS[s]) : s }}
-          </span>
-        </span>
-        <span v-else class="text-primary font-medium">{{ t('apiKey.allScopes') }}</span>
-        <span v-if="k.expires_at">{{ t('apiKey.expires') }}{{ new Date(k.expires_at).toLocaleString() }}</span>
-        <span v-else>{{ t('apiKey.never') }}</span>
-        <span v-if="k.last_used_at">{{ t('apiKey.lastUsed') }}{{ new Date(k.last_used_at).toLocaleString() }}</span>
+
+      <div v-if="filteredKeys.length === 0 && !showCreate" class="empty-state">
+        {{ searchQuery.trim() ? t('apiKey.noResults') : t('apiKey.empty') }}
       </div>
     </div>
 
-    <div v-if="keys.length === 0 && !showCreate" class="empty-state">{{ t('apiKey.empty') }}</div>
+    <!-- Pagination -->
+    <div v-if="totalPages > 1" class="flex items-center justify-between pt-3 text-sm">
+      <span class="text-gray-400">{{ showingText }}</span>
+      <div class="flex gap-1">
+        <button
+          data-testid="apikey-page-prev"
+          class="px-2 py-1 border rounded dark:border-gray-600 disabled:opacity-30"
+          :disabled="page <= 1"
+          @click="goToPage(page - 1)"
+        >‹</button>
+        <button
+          v-for="p in pages" :key="p"
+          :data-testid="`apikey-page-${p}`"
+          class="px-2 py-1 border rounded dark:border-gray-600"
+          :class="p === page ? 'bg-primary text-white border-primary' : ''"
+          @click="goToPage(p)"
+        >{{ p }}</button>
+        <button
+          data-testid="apikey-page-next"
+          class="px-2 py-1 border rounded dark:border-gray-600 disabled:opacity-30"
+          :disabled="page >= totalPages"
+          @click="goToPage(page + 1)"
+        >›</button>
+      </div>
+    </div>
     </template>
   </PageContainer>
 </template>

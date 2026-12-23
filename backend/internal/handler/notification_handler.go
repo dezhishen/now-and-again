@@ -117,3 +117,26 @@ func (h *NotificationHandlers) PutSetting(c *gin.Context) {
 	}
 	ok(c, setting)
 }
+
+func (h *NotificationHandlers) GetEventSettings(c *gin.Context) {
+	catalog, err := h.Svc.GetEventSettings(userCtx(c))
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	ok(c, catalog)
+}
+
+func (h *NotificationHandlers) PutEventSettings(c *gin.Context) {
+	req, err := bindJSON[[]types.NotificationEventSettingInput](c)
+	if err != nil {
+		validationError(c, err)
+		return
+	}
+	settings, err := h.Svc.PutEventSettings(userCtx(c), *req)
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	ok(c, settings)
+}

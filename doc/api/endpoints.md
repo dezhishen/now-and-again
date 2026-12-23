@@ -34,9 +34,10 @@
 |------|------|------|------|
 | POST | `/api/auth/logout` | Cookie | 登出 |
 | GET | `/api/users/me` | JWT/APIKey | 获取当前用户 |
-| PUT | `/api/users/me` | JWT/APIKey | 更新当前用户 |
+| PUT | `/api/users/me` | JWT/APIKey | 更新当前用户（含 `todo_view_style` / `todo_calendar_view` 待办展示偏好） |
 | PUT | `/api/users/me/password` | JWT/APIKey | 修改密码 |
 | GET | `/api/users/me/families` | JWT/APIKey | 我的家庭列表 |
+| GET | `/api/users/me/overview` | JWT/APIKey | 当前用户整体概览统计 |
 
 ## 管理面板
 

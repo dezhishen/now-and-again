@@ -126,5 +126,9 @@ func (s *FamilyService) ReviewJoinRequest(ctx context.Context, familyID uuid.UUI
 		return apperr.NotFound("join request not found")
 	}
 	action.Apply(&m.Status, &m.JoinedAt)
-	return s.repo.UpdateMember(m)
+	if err := s.repo.UpdateMember(m); err != nil {
+		return err
+	}
+	s.notifyFamilyJoinReviewed(ctx, familyID.String(), req.UserID, m.Status)
+	return nil
 }

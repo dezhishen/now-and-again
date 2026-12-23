@@ -93,6 +93,7 @@ var routeScopes = map[string]string{
 	"PUT /api/users/me":                     UserRead,
 	"PUT /api/users/me/password":            UserRead,
 	"GET /api/users/me/families":            FamilyRead,
+	"GET /api/users/me/overview":            FamilyRead,
 	"POST /api/users/me/api-keys":           UserRead,
 	"GET /api/users/me/api-keys":            UserRead,
 	"DELETE /api/users/me/api-keys/:key_id": UserRead,

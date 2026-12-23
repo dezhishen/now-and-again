@@ -19,8 +19,8 @@ type TodoService struct {
 	*taskOrchestrator
 }
 
-func NewTodoService(repo repository.TaskRepository, familyRepo familyStore) *TodoService {
-	return &TodoService{taskOrchestrator: newTaskOrchestrator(repo, familyRepo)}
+func NewTodoService(repo repository.TaskRepository, familyRepo familyStore, notifiers ...notificationSender) *TodoService {
+	return &TodoService{taskOrchestrator: newTaskOrchestrator(repo, familyRepo, notifiers...)}
 }
 
 // ─── Todo ────────────────────────────────────────────────────────

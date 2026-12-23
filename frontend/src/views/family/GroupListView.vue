@@ -10,6 +10,7 @@ import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PageContainer from '@/components/PageContainer.vue'
+import NotificationEventSettings from '@/components/NotificationEventSettings.vue'
 import { getFamilyRoleDef } from '@/composables/useFamilyRoles'
 import type { FamilyGroup, FamilyGroupMember } from '@/types'
 
@@ -200,6 +201,14 @@ async function removeMember(userId: string) {
     <LoadingSpinner :text="t('app.loading')" v-if="pageLoading" />
     <template v-else>
 
+    <NotificationEventSettings
+      class="mb-4"
+      module-id="group"
+      :events="['group_join_request', 'group_join_result']"
+      title-key="settingsPage.groupNotificationTitle"
+      hint-key="settingsPage.groupNotificationHint"
+    />
+
     <!-- Create form -->
     <div v-if="showCreate" class="card mb-4 flex flex-col gap-2">
       <input v-model="newName" class="input" :placeholder="t('groups.name')" @keyup.enter="createGroup" />
@@ -245,6 +254,7 @@ async function removeMember(userId: string) {
         </div>
       </div>
     </div>
+
     </template>
 
     <!-- Member Management Modal -->

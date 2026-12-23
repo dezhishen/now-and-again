@@ -59,15 +59,25 @@ func UserFromModel(m *model.UserModel) *User {
 	for _, ur := range m.Roles {
 		roles = append(roles, ur.Role.Name)
 	}
+	todoViewStyle := m.TodoViewStyle
+	if todoViewStyle == "" {
+		todoViewStyle = TodoViewStyleList
+	}
+	todoCalendarView := m.TodoCalendarView
+	if todoCalendarView == "" {
+		todoCalendarView = TodoCalendarViewToday
+	}
 	return &User{
-		ID:              m.ID,
-		DisplayName:     m.DisplayName,
-		Email:           m.Email,
-		Phone:           m.Phone,
-		AvatarURL:       m.AvatarURL,
-		DefaultFamilyID: m.DefaultFamilyID,
-		Roles:           roles,
-		CreatedAt:       m.CreatedAt,
-		UpdatedAt:       m.UpdatedAt,
+		ID:               m.ID,
+		DisplayName:      m.DisplayName,
+		Email:            m.Email,
+		Phone:            m.Phone,
+		AvatarURL:        m.AvatarURL,
+		DefaultFamilyID:  m.DefaultFamilyID,
+		TodoViewStyle:    todoViewStyle,
+		TodoCalendarView: todoCalendarView,
+		Roles:            roles,
+		CreatedAt:        m.CreatedAt,
+		UpdatedAt:        m.UpdatedAt,
 	}
 }

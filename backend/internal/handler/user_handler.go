@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/dezhishen/now-and-again/backend/pkg/types"
@@ -53,7 +54,7 @@ func (h *UserHandlers) Refresh(c *gin.Context) {
 	}
 	pair, err := h.C.Refresh(c.Request.Context(), rt)
 	if err != nil {
-		c.SetCookie("refresh_token", "", -1, "/", "", true, true)
+		c.SetCookie("refresh_token", "", -1, "/", "", refreshCookieSecure(c), true)
 		if errors.Is(err, types.ErrRefreshTokenInvalid) {
 			unauthorized(c, "refresh token已失效，请重新登录")
 			return
@@ -76,7 +77,7 @@ func (h *UserHandlers) Logout(c *gin.Context) {
 		c.Request = c.Request.WithContext(ctx)
 		_ = h.C.Logout(c.Request.Context())
 	}
-	c.SetCookie("refresh_token", "", -1, "/", "", true, true)
+	c.SetCookie("refresh_token", "", -1, "/", "", refreshCookieSecure(c), true)
 	ok(c, gin.H{"message": "logged out"})
 }
 
@@ -148,6 +149,10 @@ func (h *UserHandlers) ChangePassword(c *gin.Context) {
 	ok(c, gin.H{"message": "password changed"})
 }
 
+func refreshCookieSecure(c *gin.Context) bool {
+	return c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https")
+}
+
 func setRefreshCookie(c *gin.Context, token string) {
-	c.SetCookie("refresh_token", token, int((7 * 24 * time.Hour).Seconds()), "/", "", true, true)
+	c.SetCookie("refresh_token", token, int((7 * 24 * time.Hour).Seconds()), "/", "", refreshCookieSecure(c), true)
 }

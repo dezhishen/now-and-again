@@ -115,6 +115,15 @@ func (h *FamilyHandlers) ListMyFamilies(c *gin.Context) {
 	ok(c, families)
 }
 
+func (h *FamilyHandlers) GetOverview(c *gin.Context) {
+	overview, err := h.C.GetOverview(userCtx(c))
+	if err != nil {
+		serverError(c, err)
+		return
+	}
+	ok(c, overview)
+}
+
 func (h *FamilyHandlers) ListMembers(c *gin.Context) {
 	fid := familyID(c)
 	familyID, err := uuid.Parse(fid)

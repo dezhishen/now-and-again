@@ -12,6 +12,7 @@ import { useErrorHandler } from '@/composables/useErrorHandler'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PageContainer from '@/components/PageContainer.vue'
+import NotificationEventSettings from '@/components/NotificationEventSettings.vue'
 import { scheduleLabel } from '@/components/schedule/registry'
 import { archivedFilterActions, disabledFilterActions, getTriStateFilterAction, type TriStateFilter } from '@/composables/useTriStateFilters'
 import { useConfirm } from '@/composables/useConfirm'
@@ -158,6 +159,14 @@ function scheduleSummary(task: Task): string {
     <template v-else>
       <ErrorDisplay :error="error" @close="clearError" />
 
+      <NotificationEventSettings
+        class="mb-4"
+        module-id="chain"
+        :events="['chain_next_todo']"
+        title-key="settingsPage.chainNotificationTitle"
+        hint-key="settingsPage.chainNotificationHint"
+      />
+
       <!-- Content -->
       <div>
         <PageHeader :title="t('nav.tasks')">
@@ -197,6 +206,7 @@ function scheduleSummary(task: Task): string {
             @delete="deleteTask"
           />
         </div>
+
       </div>
     </template>
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/dezhishen/now-and-again/backend/internal/apperr"
 	"github.com/dezhishen/now-and-again/backend/internal/repository"
+	"github.com/dezhishen/now-and-again/backend/pkg/model"
 	"github.com/dezhishen/now-and-again/backend/pkg/notification"
 	"github.com/dezhishen/now-and-again/backend/pkg/types"
 )
@@ -80,6 +81,9 @@ func registerNotificationFake(t *testing.T, f *fakeNotificationPlugin) *fakeNoti
 func newNotificationTestEnv(t *testing.T) (*NotificationService, *repository.NotificationRepo, *gorm.DB) {
 	t.Helper()
 	db := newScopeTestDB(t)
+	if err := db.AutoMigrate(&model.NotificationEventSettingModel{}); err != nil {
+		t.Fatalf("migrate event settings: %v", err)
+	}
 	repo := repository.NewNotificationRepo(db)
 	svc := NewNotificationService(repo)
 	return svc, repo, db
@@ -354,6 +358,123 @@ func TestNotificationService_SettingsAndQuietHours(t *testing.T) {
 	})
 	if err != nil || disabledQuiet.QuietHours.Enabled || disabledQuiet.QuietHours.Start != "22:00" {
 		t.Fatalf("disabled quiet hours = %+v err=%v", disabledQuiet, err)
+	}
+}
+
+func TestNotificationService_PerEventSettingsAndSendEvent(t *testing.T) {
+	svc, repo, _ := newNotificationTestEnv(t)
+	plugin := registerNotificationFake(t, &fakeNotificationPlugin{})
+	userID := uuid.NewString()
+	ctx := ctxWithUser(userID)
+	channel1, err := svc.CreateChannel(ctx, validNotificationChannelInput(plugin.name))
+	if err != nil {
+		t.Fatalf("create channel 1: %v", err)
+	}
+	channel2Input := validNotificationChannelInput(plugin.name)
+	channel2Input.Name = "channel-2"
+	channel2, err := svc.CreateChannel(ctx, channel2Input)
+	if err != nil {
+		t.Fatalf("create channel 2: %v", err)
+	}
+
+	initial, err := svc.GetEventSettings(ctx)
+	if err != nil {
+		t.Fatalf("GetEventSettings initial: %v", err)
+	}
+	if len(initial.Definitions) != len(types.NotificationEventKeys()) || len(initial.Settings) != len(types.NotificationEventKeys()) {
+		t.Fatalf("unexpected catalog sizes: %+v", initial)
+	}
+	for _, event := range initial.Settings {
+		if !event.Enabled || len(event.ChannelIDs) != 0 {
+			t.Fatalf("event %s default = %+v", event.Event, event)
+		}
+	}
+
+	if _, err := svc.PutSetting(ctx, types.NotificationSettingInput{Enabled: true, ChannelIDs: []string{channel1.ID, channel2.ID}}); err != nil {
+		t.Fatalf("PutSetting: %v", err)
+	}
+	withDefaults, err := svc.GetEventSettings(ctx)
+	if err != nil {
+		t.Fatalf("GetEventSettings with global defaults: %v", err)
+	}
+	for _, event := range withDefaults.Settings {
+		if len(event.ChannelIDs) != 0 {
+			t.Fatalf("event %s should keep empty channel override until saved: %+v", event.Event, event)
+		}
+	}
+
+	invalidBatches := [][]types.NotificationEventSettingInput{
+		{{Event: "unknown_event", Enabled: true}},
+		{{Event: types.NotificationEventTodoDueSoon}, {Event: types.NotificationEventTodoDueSoon}},
+		{{Event: types.NotificationEventTodoDueSoon, ChannelIDs: []string{"missing-channel"}}},
+		{{Event: types.NotificationEventTodoDueSoon, Options: map[string]any{"unknown_option": 1}}},
+		{{Event: types.NotificationEventTodoDueSoon, Options: map[string]any{"lead_minutes": 0}}},
+		{{Event: types.NotificationEventTodoDueSoon, Options: map[string]any{"lead_minutes": types.MaxReminderLeadMinutes + 1}}},
+		{{Event: types.NotificationEventDailyDigest, Options: map[string]any{"send_times": "09:00, 25:00"}}},
+		{{Event: types.NotificationEventDailyDigest, QuietHours: &types.NotificationQuietHours{Enabled: true, Start: "22:00", End: "22:00"}}},
+	}
+	for _, inputs := range invalidBatches {
+		if _, err := svc.PutEventSettings(ctx, inputs); err == nil {
+			t.Fatalf("invalid event settings should fail: %+v", inputs)
+		} else {
+			assertAppErrKind(t, err, apperr.KindValidation)
+		}
+	}
+
+	saved, err := svc.PutEventSettings(ctx, []types.NotificationEventSettingInput{
+		{
+			Event:      types.NotificationEventTodoDueSoon,
+			Enabled:    true,
+			ChannelIDs: []string{channel1.ID},
+			QuietHours: &types.NotificationQuietHours{Enabled: true, Start: "23:00", End: "07:00", Timezone: "UTC"},
+			Options:    map[string]any{"lead_minutes": 60},
+		},
+		{
+			Event:      types.NotificationEventDailyDigest,
+			Enabled:    false,
+			ChannelIDs: []string{channel2.ID},
+			Options:    map[string]any{"send_times": "18:30, 08:15, 08:15", "include_overdue": false, "max_items": 5},
+		},
+	})
+	if err != nil {
+		t.Fatalf("PutEventSettings: %v", err)
+	}
+	if len(saved) != 2 {
+		t.Fatalf("saved event settings = %+v", saved)
+	}
+	dueSoon, err := repo.FindEventSetting(userID, types.NotificationEventTodoDueSoon)
+	if err != nil || !strings.Contains(dueSoon.Options, `"lead_minutes":60`) || dueSoon.QuietHours == "" {
+		t.Fatalf("persisted due-soon = %+v err=%v", dueSoon, err)
+	}
+	digestRow, err := repo.FindEventSetting(userID, types.NotificationEventDailyDigest)
+	if err != nil || digestRow.Enabled || !strings.Contains(digestRow.Options, "08:15, 18:30") ||
+		!strings.Contains(digestRow.Options, `"include_overdue":false`) ||
+		!strings.Contains(digestRow.Options, `"max_items":5`) {
+		t.Fatalf("persisted digest = %+v err=%v", digestRow, err)
+	}
+
+	msg := notification.Message{Title: "测试", Content: "内容"}
+	results, err := svc.SendEvent(context.Background(), userID, types.NotificationEventDailyDigest, msg)
+	if err != nil || len(results) != 0 || len(plugin.Calls()) != 0 {
+		t.Fatalf("disabled digest should skip delivery: results=%+v err=%v calls=%+v", results, err, plugin.Calls())
+	}
+	svc.now = func() time.Time { return time.Date(2026, 6, 1, 23, 30, 0, 0, time.UTC) }
+	results, err = svc.SendEvent(context.Background(), userID, types.NotificationEventTodoDueSoon, msg)
+	if err != nil || len(results) != 0 || len(plugin.Calls()) != 0 {
+		t.Fatalf("event quiet-hours override should suppress delivery: results=%+v err=%v calls=%+v", results, err, plugin.Calls())
+	}
+	svc.now = func() time.Time { return time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC) }
+	results, err = svc.SendEvent(context.Background(), userID, types.NotificationEventTodoDueSoon, msg)
+	if err != nil || len(results) != 1 || results[0].ChannelID != channel1.ID || len(plugin.Calls()) != 1 {
+		t.Fatalf("due-soon should deliver via its own channel: results=%+v err=%v calls=%+v", results, err, plugin.Calls())
+	}
+	results, err = svc.SendEvent(context.Background(), userID, types.NotificationEventTodoOverdue, msg)
+	if err != nil || len(results) != 2 || len(plugin.Calls()) != 3 {
+		t.Fatalf("unconfigured event should inherit global channels: results=%+v err=%v calls=%+v", results, err, plugin.Calls())
+	}
+	results, err = svc.SendEvent(context.Background(), userID, "unknown_event", msg)
+	if err != nil || len(results) != 0 || len(plugin.Calls()) != 3 {
+		t.Fatalf("unknown event should skip: results=%+v err=%v", results, err)
 	}
 }
 

@@ -223,6 +223,22 @@ func (s *UserService) UpdateMe(ctx context.Context, req *types.UpdateUserRequest
 	if req.AvatarURL != nil {
 		user.AvatarURL = *req.AvatarURL
 	}
+	if req.TodoViewStyle != nil {
+		switch *req.TodoViewStyle {
+		case types.TodoViewStyleList, types.TodoViewStyleCalendar:
+			user.TodoViewStyle = *req.TodoViewStyle
+		default:
+			return nil, apperr.BadRequest("invalid todo_view_style")
+		}
+	}
+	if req.TodoCalendarView != nil {
+		switch *req.TodoCalendarView {
+		case types.TodoCalendarViewToday, types.TodoCalendarViewWeek, types.TodoCalendarViewMonth:
+			user.TodoCalendarView = *req.TodoCalendarView
+		default:
+			return nil, apperr.BadRequest("invalid todo_calendar_view")
+		}
+	}
 	if len(req.DefaultFamilyID) > 0 {
 		if string(req.DefaultFamilyID) == "null" {
 			// Explicitly cleared — set to nil

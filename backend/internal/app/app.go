@@ -29,9 +29,10 @@ import (
 // App is the composition root: it owns the database, repositories, services,
 // HTTP router and lifecycle wiring.
 type App struct {
-	cfg    *config.Config
-	DB     *gorm.DB
-	Router *gin.Engine
+	cfg         *config.Config
+	DB          *gorm.DB
+	Router      *gin.Engine
+	reminderSvc *service.NotificationReminderService
 }
 
 // New wires all application dependencies from configuration.
@@ -82,7 +83,8 @@ func New(cfg *config.Config) (*App, error) {
 
 	// ── Services ────────────────────────────────────────────────
 	userSvc := service.NewUserService(userRepo, settingsRepo, cfg.JWTSecret)
-	familySvc := service.NewFamilyService(familyRepo, floorPlanRepo, userRepo)
+	notificationSvc := service.NewNotificationService(notificationRepo)
+	familySvc := service.NewFamilyService(familyRepo, floorPlanRepo, userRepo, notificationSvc)
 	apiKeySvc := service.NewApiKeyService(apiKeyRepo)
 	imageSvc := service.NewImageService(imageRepo, cfg.UploadDir)
 	floorPlanSvc := service.NewFloorPlanService(floorPlanRepo, familyRepo, userRepo, imageSvc, imageRepo)
@@ -94,14 +96,14 @@ func New(cfg *config.Config) (*App, error) {
 	scheduler.SetLogger(func(taskID, status, message string) {
 		_ = taskRepo.CreateLog(taskID, status, message)
 	})
-	taskSvc := service.NewTaskService(taskRepo, familyRepo)
-	todoSvc := service.NewTodoService(taskRepo, familyRepo)
+	taskSvc := service.NewTaskService(taskRepo, familyRepo, notificationSvc)
+	todoSvc := service.NewTodoService(taskRepo, familyRepo, notificationSvc)
 	logSvc := service.NewLogService(taskRepo)
 	icsSvc := service.NewIcsService(icsRepo, taskRepo, apiKeyRepo, userRepo, familyRepo)
 	calendarSvc := service.NewCalendarService(taskRepo, familyRepo)
 	webhookSvc := service.NewWebhookService(webhookRepo, taskRepo, familyRepo)
-	notificationSvc := service.NewNotificationService(notificationRepo)
 	taskTemplateSvc := service.NewTaskTemplateService(taskTemplateRepo)
+	reminderSvc := service.NewNotificationReminderService(taskRepo, notificationRepo, notificationSvc, userRepo)
 
 	// Set data dir for builtin provider (admins can place custom .yaml in ${DATA_DIR}/templates/)
 	builtin.SetDataDir(cfg.DataDir)
@@ -171,7 +173,7 @@ func New(cfg *config.Config) (*App, error) {
 	// ── Frontend SPA ───────────────────────────────────────────
 	webui.Serve(router)
 
-	return &App{cfg: cfg, DB: db, Router: router}, nil
+	return &App{cfg: cfg, DB: db, Router: router, reminderSvc: reminderSvc}, nil
 }
 
 // Run starts the scheduler and HTTP server, and blocks until ctx is cancelled
@@ -179,6 +181,11 @@ func New(cfg *config.Config) (*App, error) {
 func (a *App) Run(ctx context.Context) error {
 	scheduler.Start()
 	defer scheduler.Stop()
+	runCtx, stopBackground := context.WithCancel(ctx)
+	defer stopBackground()
+	if a.reminderSvc != nil {
+		go a.reminderSvc.Run(runCtx, 5*time.Minute)
+	}
 
 	srv := &http.Server{
 		Addr:    net.JoinHostPort(a.cfg.Host, a.cfg.Port),

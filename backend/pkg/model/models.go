@@ -48,12 +48,14 @@ func (AccountModel) TableName() string { return "accounts" }
 
 type UserModel struct {
 	BaseModel
-	DisplayName     string  `gorm:"size:128;not null"`
-	Email           string  `gorm:"uniqueIndex;size:255"`
-	Phone           string  `gorm:"size:20"`
-	AvatarURL       string  `gorm:"type:text"`
-	Timezone        string  `gorm:"size:64;not null;default:Asia/Shanghai"`
-	DefaultFamilyID *string `gorm:"type:char(36)"`
+	DisplayName      string  `gorm:"size:128;not null"`
+	Email            string  `gorm:"uniqueIndex;size:255"`
+	Phone            string  `gorm:"size:20"`
+	AvatarURL        string  `gorm:"type:text"`
+	Timezone         string  `gorm:"size:64;not null;default:Asia/Shanghai"`
+	DefaultFamilyID  *string `gorm:"type:char(36)"`
+	TodoViewStyle    string  `gorm:"size:16;not null;default:'list'"`
+	TodoCalendarView string  `gorm:"size:16;not null;default:'today'"`
 
 	Accounts []AccountModel  `gorm:"foreignKey:UserID"`
 	Roles    []UserRoleModel `gorm:"foreignKey:UserID"`
@@ -335,6 +337,33 @@ type NotificationSettingModel struct {
 }
 
 func (NotificationSettingModel) TableName() string { return "notification_settings" }
+
+// NotificationEventSettingModel stores independent per-event notification
+// preferences: event switch, channel selection, optional quiet-hours override,
+// and event-specific options.
+type NotificationEventSettingModel struct {
+	BaseModel
+	UserID     string `gorm:"uniqueIndex:idx_notification_event_user_event;type:char(36);not null"`
+	Event      string `gorm:"uniqueIndex:idx_notification_event_user_event;size:64;not null"`
+	Enabled    bool   `gorm:"not null"`
+	ChannelIDs string `gorm:"type:text"` // JSON array of notification_channels.id
+	QuietHours string `gorm:"type:text"` // JSON NotificationQuietHours; empty means inherit global
+	Options    string `gorm:"type:text"` // JSON event-specific options
+}
+
+func (NotificationEventSettingModel) TableName() string { return "notification_event_settings" }
+
+// NotificationDeliveryModel records idempotency keys for scheduled reminders so
+// due/overdue and daily digest notifications are delivered at most once.
+type NotificationDeliveryModel struct {
+	BaseModel
+	UserID      string    `gorm:"index;type:char(36);not null"`
+	Kind        string    `gorm:"size:32;not null"`
+	DedupeKey   string    `gorm:"uniqueIndex;size:255;not null"`
+	DeliveredAt time.Time `gorm:"not null"`
+}
+
+func (NotificationDeliveryModel) TableName() string { return "notification_deliveries" }
 
 // ─── ICS Feed ────────────────────────────────────────────────────
 

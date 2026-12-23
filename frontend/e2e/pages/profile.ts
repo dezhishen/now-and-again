@@ -1,5 +1,5 @@
 /**
- * Profile page (`/profile`) — personal info, password and personal notification settings.
+ * Profile page (`/profile`) — personal info, password, channels and global notification defaults.
  */
 import { expect, type Page, type Locator } from '@playwright/test';
 import { BasePage } from './base';
@@ -57,6 +57,46 @@ export class ProfilePage extends BasePage {
 
   configInput(key: string): Locator {
     return this.page.locator(`[data-testid="notification-config-${key}"]`);
+  }
+
+  eventSettingsSection(moduleId: string): Locator {
+    return this.page.locator(`[data-testid="notification-event-settings-${moduleId}"]`);
+  }
+
+  eventCheckbox(moduleId: string, event: string): Locator {
+    return this.eventSettingsSection(moduleId).locator(`[data-testid="notification-setting-event-${event}"]`);
+  }
+
+  eventChannelCheckbox(moduleId: string, event: string, channelId: string): Locator {
+    return this.eventSettingsSection(moduleId).locator(`[data-testid="notification-event-channel-${event}-${channelId}"]`);
+  }
+
+  eventQuietOverrideCheckbox(moduleId: string, event: string): Locator {
+    return this.eventSettingsSection(moduleId).locator(`[data-testid="notification-event-quiet-override-${event}"]`);
+  }
+
+  eventQuietEnabledCheckbox(moduleId: string, event: string): Locator {
+    return this.eventSettingsSection(moduleId).locator(`[data-testid="notification-event-quiet-enabled-${event}"]`);
+  }
+
+  eventQuietStartInput(moduleId: string, event: string): Locator {
+    return this.eventSettingsSection(moduleId).locator(`[data-testid="notification-event-quiet-start-${event}"]`);
+  }
+
+  eventQuietEndInput(moduleId: string, event: string): Locator {
+    return this.eventSettingsSection(moduleId).locator(`[data-testid="notification-event-quiet-end-${event}"]`);
+  }
+
+  eventQuietTimezoneInput(moduleId: string, event: string): Locator {
+    return this.eventSettingsSection(moduleId).locator(`[data-testid="notification-event-quiet-timezone-${event}"]`);
+  }
+
+  eventOption(moduleId: string, event: string, key: string): Locator {
+    return this.eventSettingsSection(moduleId).locator(`[data-testid="notification-event-option-${event}-${key}"]`);
+  }
+
+  eventSaveButton(moduleId: string): Locator {
+    return this.page.locator(`[data-testid="notification-event-settings-save-${moduleId}"]`);
   }
 
   async createEmailChannel(name: string, smtpHost: string = 'smtp.example.com'): Promise<void> {

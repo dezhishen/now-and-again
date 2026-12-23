@@ -65,6 +65,7 @@ func RegisterRoutes(d RouteDeps) {
 	auth.PUT("/api/users/me", h.User.UpdateMe)
 	auth.PUT("/api/users/me/password", h.User.ChangePassword)
 	auth.GET("/api/users/me/families", h.Family.ListMyFamilies)
+	auth.GET("/api/users/me/overview", h.Family.GetOverview)
 	auth.GET("/api/task-policies", taskHandler.ListPreviousTodoStrategies)
 
 	// ── Admin-only ──────────────────────────────────────────────
@@ -96,6 +97,8 @@ func RegisterRoutes(d RouteDeps) {
 	auth.POST("/api/users/me/notification-channels/:channel_id/test", notificationHandler.TestChannel)
 	auth.GET("/api/users/me/notification-settings", notificationHandler.GetSetting)
 	auth.PUT("/api/users/me/notification-settings", notificationHandler.PutSetting)
+	auth.GET("/api/users/me/notification-event-settings", notificationHandler.GetEventSettings)
+	auth.PUT("/api/users/me/notification-event-settings", notificationHandler.PutEventSettings)
 
 	// ── Family-scoped (requires X-Family-Id header) ─────────────
 

@@ -34,6 +34,7 @@ type FamilyContract interface {
 	Delete(ctx context.Context, familyID uuid.UUID) error
 	Restore(ctx context.Context, familyID uuid.UUID) error
 	ListMyFamilies(ctx context.Context) ([]types.Family, error)
+	GetOverview(ctx context.Context) (*types.UserOverview, error)
 
 	// Member management
 	ListMembers(ctx context.Context, familyID uuid.UUID) ([]types.FamilyMember, error)
@@ -135,6 +136,8 @@ type NotificationContract interface {
 	TestChannel(ctx context.Context, channelID string, input types.NotificationChannelTestRequest) (*types.NotificationSendResult, error)
 	GetSetting(ctx context.Context) (*types.NotificationSetting, error)
 	PutSetting(ctx context.Context, input types.NotificationSettingInput) (*types.NotificationSetting, error)
+	GetEventSettings(ctx context.Context) (*types.NotificationEventCatalog, error)
+	PutEventSettings(ctx context.Context, inputs []types.NotificationEventSettingInput) ([]types.NotificationEventSetting, error)
 }
 
 // ─── Task Template ────────────────────────────────────────────────

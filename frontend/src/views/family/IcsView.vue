@@ -36,6 +36,9 @@ watch(refreshKey, (newVal) => { if (newVal === 'ics') withLoading(async () => { 
 const feeds = ref<IcsFeed[]>([])
 const groups = ref<FamilyGroup[]>([])
 const apiKeys = ref<ApiKey[]>([])
+const searchQuery = ref('')
+const page = ref(1)
+const PAGE_SIZE = 10
 const { loading, withLoading } = useLoading()
 const toast = useToast()
 const { error, setError, clearError } = useErrorHandler()
@@ -72,6 +75,43 @@ const embedUrl = computed(() => {
 const embedCode = computed(() => {
   return `<embed src="${embedUrl.value}" width="100%" height="600" type="text/html" style="border:1px solid #ddd;border-radius:8px" />`
 })
+
+const filteredFeeds = computed(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return feeds.value
+  return feeds.value.filter((feed) => {
+    const group = groups.value.find(g => g.id === feed.filter_group_id)
+    return [
+      feed.name,
+      feed.description || '',
+      feed.auth_type === 'basic' ? 'basic auth 用户名密码' : 'api key',
+      getAuthLabel(feed),
+      group?.name || '',
+      String(feed.filter_days),
+    ].join(' ').toLowerCase().includes(q)
+  })
+})
+const totalPages = computed(() => Math.max(1, Math.ceil(filteredFeeds.value.length / PAGE_SIZE)))
+const pagedFeeds = computed(() => filteredFeeds.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE))
+const pages = computed(() => {
+  const result: number[] = []
+  const start = Math.max(1, page.value - 2)
+  const end = Math.min(totalPages.value, page.value + 2)
+  for (let i = start; i <= end; i++) result.push(i)
+  return result
+})
+const showingText = computed(() => {
+  const from = (page.value - 1) * PAGE_SIZE + 1
+  const to = Math.min(page.value * PAGE_SIZE, filteredFeeds.value.length)
+  return `${t('ics.showingFrom')} ${from}-${to} ${t('ics.showingOf')} ${filteredFeeds.value.length}`
+})
+watch(searchQuery, () => { page.value = 1 })
+watch(totalPages, (total) => { if (page.value > total) page.value = total })
+
+function goToPage(p: number) {
+  if (p < 1 || p > totalPages.value) return
+  page.value = p
+}
 
 function copyEmbed() {
   copyWithToast(embedCode.value, t('ics.copied'), t('ics.copyFailed')).then(() => {
@@ -169,7 +209,8 @@ function getUsageHint(feed: IcsFeed): string {
 </script>
 
 <template>
-  <PageContainer>
+  <PageContainer :fluid="!showForm" :no-scroll="!showForm">
+    <div :class="showForm ? '' : 'flex h-full min-h-0 flex-col p-4 sm:p-5 lg:p-6'">
     <PageHeader :title="t('nav.ics')">
       <template #actions>
         <button class="btn-primary" @click="openCreate">+ {{ t('ics.createFeed') }}</button>
@@ -243,9 +284,29 @@ function getUsageHint(feed: IcsFeed): string {
       </div>
     </div>
 
+    <!-- Search -->
+    <div v-if="feeds.length > 0" class="mb-3 flex-shrink-0">
+      <input
+        v-model="searchQuery"
+        data-testid="ics-search"
+        type="search"
+        class="input max-w-xs"
+        :placeholder="t('ics.searchPlaceholder')"
+      />
+    </div>
+
     <!-- Feed List -->
-    <div v-if="feeds.length > 0">
-      <div v-for="feed in feeds" :key="feed.id" class="card mb-3">
+    <div v-if="feeds.length > 0" :class="showForm ? '' : 'flex min-h-0 flex-1 flex-col'">
+      <div
+        data-testid="ics-list"
+        :class="showForm ? 'space-y-3' : 'min-h-0 flex-1 space-y-3 overflow-y-auto pr-1'"
+      >
+      <div
+        v-for="feed in pagedFeeds"
+        :key="feed.id"
+        data-testid="ics-feed-card"
+        class="card"
+      >
         <div class="flex items-start justify-between gap-3">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
@@ -276,8 +337,37 @@ function getUsageHint(feed: IcsFeed): string {
           </div>
         </div>
       </div>
+
+      <div v-if="filteredFeeds.length === 0" class="empty-state">{{ t('ics.noResults') }}</div>
+      </div>
+
+      <div v-if="totalPages > 1" class="flex flex-shrink-0 items-center justify-between pt-3 text-sm">
+        <span class="text-gray-400">{{ showingText }}</span>
+        <div class="flex gap-1">
+          <button
+            data-testid="ics-page-prev"
+            class="px-2 py-1 border rounded dark:border-gray-600 disabled:opacity-30"
+            :disabled="page <= 1"
+            @click="goToPage(page - 1)"
+          >‹</button>
+          <button
+            v-for="p in pages" :key="p"
+            :data-testid="`ics-page-${p}`"
+            class="px-2 py-1 border rounded dark:border-gray-600"
+            :class="p === page ? 'bg-primary text-white border-primary' : ''"
+            @click="goToPage(p)"
+          >{{ p }}</button>
+          <button
+            data-testid="ics-page-next"
+            class="px-2 py-1 border rounded dark:border-gray-600 disabled:opacity-30"
+            :disabled="page >= totalPages"
+            @click="goToPage(page + 1)"
+          >›</button>
+        </div>
+      </div>
     </div>
     </template>
+    </div>
 
     <!-- Embed Modal -->
     <div v-if="showEmbed" class="modal-overlay" v-esc="() => showEmbed = false">

@@ -152,13 +152,14 @@ Hook 是主干能力（`backend/pkg/hook`），与 `taskkind` 等插件解耦；
 
 ### 通知渠道体系
 
-通知模块是独立于任务体系的插件化能力（暂未接入任务/待办生命周期）：
+通知模块通过业务事件与定时扫描接入任务/待办生命周期，同时保持渠道插件独立：
 
 - **渠道插件**：`pkg/notification` 定义 `Channel` 接口（`Name`/`DisplayName`/`ConfigSchema`/`ValidateConfig`/`Send`）和 `Registry`；插件通过 `init()` 注册，重复/空名称注册 panic，列表按名称排序。
 - **内置邮箱渠道**：`pkg/notification/email` 声明 SMTP 配置 Schema（`smtp_host`/`smtp_port`/`username`/`password`/`from`/`to`），校验配置并通过 `net/smtp` 发送 UTF-8 纯文本邮件；测试可注入 sender。
-- **个人渠道与设置（v7）**：`notification_channels` 与 `notification_settings` 均为用户级，每个用户可维护自己的渠道实例与一份通知设置（启用开关、启用渠道列表、免打扰 `quiet_hours`）；任务级与家庭级通知配置入口已移除。
-- **免打扰**：`quiet_hours` 为 `{enabled,start,end,timezone}`；时区为空回退 UTC；窗口按 `[start,end)` 本地时间计算且支持跨午夜，命中时静默跳过投递。
-- **独立发送**：`NotificationService.Send(ctx, userID, message)` 按用户设置逐个渠道调用插件并收集结果，失败不阻断其他渠道；`TestChannel` 直接按渠道配置发送测试消息。
+- **个人渠道与设置（v7/v10）**：`notification_channels` 为用户级渠道实例；`notification_settings` 只保存全局回退配置（总开关、默认渠道、默认免打扰）；`notification_event_settings` 按 `(user_id, event)` 保存每个事件的独立开关、渠道覆盖、可选免打扰覆盖与 `options` 自定义参数。个人中心仅提供渠道管理与全局默认设置，事件设置 UI 下沉到对应业务模块（待办页面的独立通知页签、任务页、家庭管理页、小组列表页）；任务表单与家庭设置页不提供通知配置。
+- **事件目录与自定义参数**：`pkg/types/notification_event.go` 提供 8 个事件定义/Schema/默认值，支持 `todo_due_soon.lead_minutes`、`todo_overdue.repeat_interval_minutes/max_repeats`、`daily_digest.send_times/include_overdue/include_undated/max_items`；前端按目录动态渲染，后端校验并补默认值。
+- **免打扰与渠道优先级**：`quiet_hours` 为 `{enabled,start,end,timezone}`；时区为空回退 UTC；窗口按 `[start,end)` 本地时间计算且支持跨午夜，命中时静默跳过投递。事件渠道非空时优先，否则回退全局渠道；事件免打扰覆盖为 `nil` 时继承全局。
+- **独立发送**：`NotificationService.Send(ctx, userID, message)` 使用全局设置；`SendEvent` 解析全局+事件设置、校验事件开关并逐个渠道调用插件收集结果，失败不阻断其他渠道；`TestChannel` 直接按渠道配置发送测试消息。
 - **暂缓能力**：v6 引入的通知策略/受众/摘要窗口已从代码移除，`notification_policies` 表由 v7 迁移删除，后续可基于个人级设置重新设计。
 
 taskkind 各类型实现细节请参考：

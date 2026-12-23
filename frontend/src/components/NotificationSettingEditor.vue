@@ -8,6 +8,9 @@ import { COMMON_TIMEZONES, getDeviceTimezone } from '@/composables/timezone'
 import ErrorDisplay from '@/components/ErrorDisplay.vue'
 import type { NotificationChannel, NotificationSetting, NotificationSettingInput } from '@/types'
 
+const DEFAULT_QUIET_START = '22:00'
+const DEFAULT_QUIET_END = '08:00'
+
 const { t } = useI18n()
 const toast = useToast()
 const { error, setError, clearError } = useErrorHandler()
@@ -18,11 +21,37 @@ const saving = ref(false)
 const enabled = ref(false)
 const channelIds = ref<string[]>([])
 const quietEnabled = ref(false)
-const quietStart = ref('22:00')
-const quietEnd = ref('08:00')
+const quietStart = ref(DEFAULT_QUIET_START)
+const quietEnd = ref(DEFAULT_QUIET_END)
 const quietTimezone = ref(getDeviceTimezone() || 'UTC')
 
 const timezoneOptions = computed(() => Array.from(new Set([getDeviceTimezone(), ...COMMON_TIMEZONES])))
+
+function visibleChannelIds(): Set<string> {
+  return new Set(channels.value.map(channel => channel.id))
+}
+
+function applySetting(setting: NotificationSetting | null) {
+  if (setting && setting.id) {
+    enabled.value = !!setting.enabled
+    const allowed = visibleChannelIds()
+    channelIds.value = Array.isArray(setting.channel_ids)
+      ? setting.channel_ids.filter(id => allowed.has(id))
+      : []
+    const quiet = setting.quiet_hours
+    quietEnabled.value = !!quiet?.enabled
+    quietStart.value = quiet?.start || DEFAULT_QUIET_START
+    quietEnd.value = quiet?.end || DEFAULT_QUIET_END
+    quietTimezone.value = quiet?.timezone || getDeviceTimezone() || 'UTC'
+    return
+  }
+  enabled.value = false
+  channelIds.value = []
+  quietEnabled.value = false
+  quietStart.value = DEFAULT_QUIET_START
+  quietEnd.value = DEFAULT_QUIET_END
+  quietTimezone.value = getDeviceTimezone() || 'UTC'
+}
 
 async function load() {
   loading.value = true
@@ -33,22 +62,7 @@ async function load() {
       api.get<NotificationSetting | null>('/users/me/notification-settings'),
     ])
     channels.value = (Array.isArray(channelList) ? channelList : []).filter(c => c.enabled)
-    if (setting && setting.id) {
-      enabled.value = !!setting.enabled
-      channelIds.value = Array.isArray(setting.channel_ids) ? [...setting.channel_ids] : []
-      const quiet = setting.quiet_hours
-      quietEnabled.value = !!quiet?.enabled
-      quietStart.value = quiet?.start || '22:00'
-      quietEnd.value = quiet?.end || '08:00'
-      quietTimezone.value = quiet?.timezone || getDeviceTimezone() || 'UTC'
-    } else {
-      enabled.value = false
-      channelIds.value = []
-      quietEnabled.value = false
-      quietStart.value = '22:00'
-      quietEnd.value = '08:00'
-      quietTimezone.value = getDeviceTimezone() || 'UTC'
-    }
+    applySetting(setting)
   } catch (e) {
     setError(e)
   } finally {
@@ -70,7 +84,7 @@ async function save() {
   try {
     const input: NotificationSettingInput = {
       enabled: enabled.value,
-      channel_ids: channelIds.value,
+      channel_ids: [...channelIds.value],
       quiet_hours: {
         enabled: quietEnabled.value,
         start: quietStart.value,
@@ -79,12 +93,7 @@ async function save() {
       },
     }
     const saved = await api.put<NotificationSetting>('/users/me/notification-settings', input)
-    enabled.value = !!saved.enabled
-    channelIds.value = Array.isArray(saved.channel_ids) ? [...saved.channel_ids] : []
-    quietEnabled.value = !!saved.quiet_hours?.enabled
-    quietStart.value = saved.quiet_hours?.start || '22:00'
-    quietEnd.value = saved.quiet_hours?.end || '08:00'
-    quietTimezone.value = saved.quiet_hours?.timezone || getDeviceTimezone() || 'UTC'
+    applySetting(saved)
     toast.success(t('settingsPage.notificationSettingSaved'))
   } catch (e) {
     setError(e)
@@ -98,8 +107,8 @@ async function save() {
   <div data-testid="notification-setting-editor">
     <ErrorDisplay :error="error" @close="clearError" />
     <div class="mb-3">
-      <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-200">{{ t('settingsPage.notificationSetting') }}</h3>
-      <p class="text-xs text-gray-400 mt-1">{{ t('settingsPage.notificationSettingHint') }}</p>
+      <h3 class="text-sm font-semibold text-gray-700 dark:text-gray-200">{{ t('settingsPage.notificationDefaultSetting') }}</h3>
+      <p class="text-xs text-gray-400 mt-1">{{ t('settingsPage.notificationDefaultSettingHint') }}</p>
     </div>
 
     <p v-if="loading" class="text-xs text-gray-400">{{ t('app.loading') }}</p>
@@ -111,7 +120,7 @@ async function save() {
         </label>
 
         <div>
-          <p class="text-xs text-gray-400 mb-2">{{ t('settingsPage.notificationChannelsSelect') }}</p>
+          <p class="text-xs text-gray-500 dark:text-gray-400 mb-2">{{ t('settingsPage.notificationDefaultChannels') }}</p>
           <p v-if="channels.length === 0" class="text-xs text-gray-400">{{ t('settingsPage.notificationNoChannels') }}</p>
           <div v-else class="space-y-1.5">
             <label
@@ -129,6 +138,7 @@ async function save() {
               <span class="text-[11px] text-gray-400">({{ channel.channel }})</span>
             </label>
           </div>
+          <p class="text-xs text-gray-400 mt-1">{{ t('settingsPage.notificationDefaultChannelsHint') }}</p>
         </div>
 
         <div class="border-t border-gray-100 dark:border-gray-700 pt-3">
@@ -137,7 +147,7 @@ async function save() {
             {{ t('settingsPage.quietHoursEnabled') }}
           </label>
           <p class="text-xs text-gray-400 mt-1">{{ t('settingsPage.quietHoursHint') }}</p>
-          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
+          <div v-if="quietEnabled" class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-3">
             <div>
               <label class="form-label">{{ t('settingsPage.quietHoursStart') }}</label>
               <input

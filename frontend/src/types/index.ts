@@ -1,6 +1,8 @@
 export type FamilyRole = 'owner' | 'admin' | 'member'
 export type GroupRole = 'owner' | 'member'
 export type MemberStatus = 'active' | 'pending' | 'rejected'
+export type TodoViewStyle = 'list' | 'calendar'
+export type TodoCalendarView = 'today' | 'week' | 'month'
 
 export interface User {
   id: string
@@ -9,6 +11,8 @@ export interface User {
   phone?: string
   avatar_url?: string
   default_family_id?: string
+  todo_view_style?: TodoViewStyle
+  todo_calendar_view?: TodoCalendarView
   roles: string[]
   created_at: string
   updated_at: string
@@ -55,6 +59,36 @@ export interface FamilyGroupMember {
   status: MemberStatus
   joined_at: string
   user?: User
+}
+
+export interface OverviewFamilyStats {
+  total: number
+  active: number
+  archived: number
+  owned: number
+}
+
+export interface OverviewTaskStats {
+  total: number
+  enabled: number
+  archived: number
+}
+
+export interface OverviewTodoStats {
+  pending: number
+  overdue: number
+}
+
+export interface OverviewGroupStats {
+  total: number
+  joined: number
+}
+
+export interface UserOverview {
+  families: OverviewFamilyStats
+  tasks: OverviewTaskStats
+  todos: OverviewTodoStats
+  groups: OverviewGroupStats
 }
 
 export interface ApiKey {
@@ -403,6 +437,9 @@ export interface NotificationConfigField {
   default?: string
   placeholder?: string
   description?: string
+  min?: string
+  max?: string
+  step?: string
   options?: NotificationConfigOption[]
 }
 
@@ -451,6 +488,45 @@ export interface NotificationQuietHours {
   start?: string
   end?: string
   timezone?: string
+}
+
+export type NotificationEventKey =
+  | 'family_join_request'
+  | 'family_join_result'
+  | 'group_join_request'
+  | 'group_join_result'
+  | 'chain_next_todo'
+  | 'todo_due_soon'
+  | 'todo_overdue'
+  | 'daily_digest'
+
+export type NotificationEventOptions = Record<string, boolean | number | string>
+
+export interface NotificationEventSetting {
+  event: NotificationEventKey
+  enabled: boolean
+  channel_ids: string[]
+  quiet_hours?: NotificationQuietHours | null
+  options: NotificationEventOptions
+}
+
+export interface NotificationEventSettingInput {
+  event: NotificationEventKey
+  enabled: boolean
+  channel_ids: string[]
+  quiet_hours?: NotificationQuietHours | null
+  options?: NotificationEventOptions
+}
+
+export interface NotificationEventDefinition {
+  event: NotificationEventKey
+  options: NotificationConfigField[]
+  defaults: NotificationEventOptions
+}
+
+export interface NotificationEventCatalog {
+  definitions: NotificationEventDefinition[]
+  settings: NotificationEventSetting[]
 }
 
 export interface NotificationSetting {

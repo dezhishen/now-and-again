@@ -2,6 +2,7 @@ package types
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/dezhishen/now-and-again/backend/pkg/model"
@@ -23,6 +24,9 @@ type NotificationConfigField struct {
 	Default     string                     `json:"default,omitempty"`
 	Placeholder string                     `json:"placeholder,omitempty"`
 	Description string                     `json:"description,omitempty"`
+	Min         string                     `json:"min,omitempty"`
+	Max         string                     `json:"max,omitempty"`
+	Step        string                     `json:"step,omitempty"`
 	Options     []NotificationConfigOption `json:"options,omitempty"`
 }
 
@@ -72,10 +76,30 @@ type NotificationQuietHours struct {
 	Timezone string `json:"timezone,omitempty"`
 }
 
-// NotificationSetting is the notification preference of one user.
+// Notification event keys and defaults. These identify configurable events and
+// are also used as the kind recorded in notification_deliveries.
+const (
+	NotificationEventFamilyJoinRequest = "family_join_request"
+	NotificationEventFamilyJoinResult  = "family_join_result"
+	NotificationEventGroupJoinRequest  = "group_join_request"
+	NotificationEventGroupJoinResult   = "group_join_result"
+	NotificationEventChainNextTodo     = "chain_next_todo"
+	NotificationEventTodoDueSoon       = "todo_due_soon"
+	NotificationEventTodoOverdue       = "todo_overdue"
+	NotificationEventDailyDigest       = "daily_digest"
+	DefaultReminderLeadMinutes         = 1440
+	DefaultDigestTime                  = "09:00"
+	DefaultDigestMaxItems              = 10
+	MinReminderLeadMinutes             = 1
+	MaxReminderLeadMinutes             = 10080
+	MinDigestMaxItems                  = 1
+	MaxDigestMaxItems                  = 100
+)
+
+// NotificationSetting is the global notification preference of one user.
 type NotificationSetting struct {
-	ID         string                 `json:"id"`
 	UserID     string                 `json:"user_id"`
+	ID         string                 `json:"id"`
 	Enabled    bool                   `json:"enabled"`
 	ChannelIDs []string               `json:"channel_ids"`
 	QuietHours NotificationQuietHours `json:"quiet_hours"`
@@ -83,7 +107,7 @@ type NotificationSetting struct {
 	UpdatedAt  time.Time              `json:"updated_at"`
 }
 
-// NotificationSettingInput is the save payload for notification settings.
+// NotificationSettingInput is the save payload for global notification settings.
 type NotificationSettingInput struct {
 	Enabled    bool                   `json:"enabled"`
 	ChannelIDs []string               `json:"channel_ids"`
@@ -159,5 +183,28 @@ func NotificationSettingFromModel(m *model.NotificationSettingModel) *Notificati
 		QuietHours: ParseNotificationQuietHours(m.QuietHours),
 		CreatedAt:  m.CreatedAt,
 		UpdatedAt:  m.UpdatedAt,
+	}
+}
+
+// NotificationEventSettingFromModel converts a persisted event setting to API DTO.
+func NotificationEventSettingFromModel(m *model.NotificationEventSettingModel) *NotificationEventSetting {
+	if m == nil {
+		return nil
+	}
+	channelIDs := ParseJSONStringSlice(m.ChannelIDs)
+	if channelIDs == nil {
+		channelIDs = []string{}
+	}
+	var quietHours *NotificationQuietHours
+	if strings.TrimSpace(m.QuietHours) != "" {
+		value := ParseNotificationQuietHours(m.QuietHours)
+		quietHours = &value
+	}
+	return &NotificationEventSetting{
+		Event:      m.Event,
+		Enabled:    m.Enabled,
+		ChannelIDs: channelIDs,
+		QuietHours: quietHours,
+		Options:    ParseNotificationEventOptions(m.Event, m.Options),
 	}
 }

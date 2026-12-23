@@ -243,6 +243,17 @@ func (r *TaskRepo) HasPendingTodoByRootID(rootID string) (bool, error) {
 	return count > 0, err
 }
 
+// ListPendingTodosForNotification returns all pending todos with their task
+// and assignee for scheduled reminder scanning.
+func (r *TaskRepo) ListPendingTodosForNotification() ([]TodoModel, error) {
+	var todos []TodoModel
+	err := r.db.Preload("Task").Preload("User").
+		Where("status = ?", "pending").
+		Order("due_date ASC").
+		Find(&todos).Error
+	return todos, err
+}
+
 // ListPendingTodosByRootID returns all pending todos in the root task tree,
 // ordered from oldest to newest, for previous-occurrence policies.
 func (r *TaskRepo) ListPendingTodosByRootID(rootID string) ([]TodoModel, error) {

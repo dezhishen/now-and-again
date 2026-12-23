@@ -82,7 +82,8 @@ func (s *FamilyService) DeleteGroup(ctx context.Context, groupID uuid.UUID, tran
 
 func (s *FamilyService) JoinGroup(ctx context.Context, groupID uuid.UUID) (*types.FamilyGroupMember, error) {
 	userID := requestctx.UserID(ctx)
-	if _, err := s.groupInActiveFamily(ctx, groupID); err != nil {
+	g, err := s.groupInActiveFamily(ctx, groupID)
+	if err != nil {
 		return nil, err
 	}
 	if existing, err := s.repo.FindGroupMember(groupID.String(), userID); err == nil {
@@ -97,6 +98,7 @@ func (s *FamilyService) JoinGroup(ctx context.Context, groupID uuid.UUID) (*type
 			if err := s.repo.UpdateGroupMember(existing); err != nil {
 				return nil, fmt.Errorf("re-apply join: %w", err)
 			}
+			s.notifyGroupJoinRequested(ctx, g, userID)
 			return toGroupMember(existing), nil
 		}
 	}
@@ -104,6 +106,7 @@ func (s *FamilyService) JoinGroup(ctx context.Context, groupID uuid.UUID) (*type
 	if err := s.repo.AddGroupMember(m); err != nil {
 		return nil, err
 	}
+	s.notifyGroupJoinRequested(ctx, g, userID)
 	return toGroupMember(m), nil
 }
 
@@ -180,7 +183,11 @@ func (s *FamilyService) ReviewGroupJoinRequest(ctx context.Context, groupID uuid
 		return apperr.NotFound("join request not found")
 	}
 	action.Apply(&m.Status, &m.JoinedAt)
-	return s.repo.UpdateGroupMember(m)
+	if err := s.repo.UpdateGroupMember(m); err != nil {
+		return err
+	}
+	s.notifyGroupJoinReviewed(ctx, g, req.UserID, m.Status)
+	return nil
 }
 
 // groupInActiveFamily ensures the group exists and belongs to the family

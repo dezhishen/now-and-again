@@ -7,16 +7,29 @@ import (
 
 // ─── User ─────────────────────────────────────────────────────────
 
+const (
+	TodoViewStyleList     = "list"
+	TodoViewStyleCalendar = "calendar"
+)
+
+const (
+	TodoCalendarViewToday = "today"
+	TodoCalendarViewWeek  = "week"
+	TodoCalendarViewMonth = "month"
+)
+
 type User struct {
-	ID              string    `json:"id"`
-	DisplayName     string    `json:"display_name"`
-	Email           string    `json:"email"`
-	Phone           string    `json:"phone"`
-	AvatarURL       string    `json:"avatar_url"`
-	DefaultFamilyID *string   `json:"default_family_id,omitempty"`
-	Roles           []string  `json:"roles"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID               string    `json:"id"`
+	DisplayName      string    `json:"display_name"`
+	Email            string    `json:"email"`
+	Phone            string    `json:"phone"`
+	AvatarURL        string    `json:"avatar_url"`
+	DefaultFamilyID  *string   `json:"default_family_id,omitempty"`
+	TodoViewStyle    string    `json:"todo_view_style"`
+	TodoCalendarView string    `json:"todo_calendar_view"`
+	Roles            []string  `json:"roles"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 // ─── Account ──────────────────────────────────────────────────────
@@ -53,11 +66,13 @@ type TokenPair struct {
 }
 
 type UpdateUserRequest struct {
-	DisplayName     *string         `json:"display_name,omitempty" binding:"omitempty,max=128"`
-	Email           *string         `json:"email,omitempty" binding:"omitempty,email,max=255"`
-	Phone           *string         `json:"phone,omitempty" binding:"omitempty,max=20"`
-	AvatarURL       *string         `json:"avatar_url,omitempty"`
-	DefaultFamilyID json.RawMessage `json:"default_family_id,omitempty"`
+	DisplayName      *string         `json:"display_name,omitempty" binding:"omitempty,max=128"`
+	Email            *string         `json:"email,omitempty" binding:"omitempty,email,max=255"`
+	Phone            *string         `json:"phone,omitempty" binding:"omitempty,max=20"`
+	AvatarURL        *string         `json:"avatar_url,omitempty"`
+	DefaultFamilyID  json.RawMessage `json:"default_family_id,omitempty"`
+	TodoViewStyle    *string         `json:"todo_view_style,omitempty" binding:"omitempty,oneof=list calendar"`
+	TodoCalendarView *string         `json:"todo_calendar_view,omitempty" binding:"omitempty,oneof=today week month"`
 }
 
 // ─── Admin ────────────────────────────────────────────────────────

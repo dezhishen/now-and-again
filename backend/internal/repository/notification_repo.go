@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -101,9 +102,17 @@ func encodeChannelIDs(channelIDs []string) (string, error) {
 	return string(data), nil
 }
 
+// NotificationSettingUpsert is the repository-level payload for saving a
+// user's complete notification preference.
+type NotificationSettingUpsert struct {
+	Enabled    bool
+	ChannelIDs []string
+	QuietHours string
+}
+
 // UpsertSetting creates or updates the personal setting of a user.
-func (r *NotificationRepo) UpsertSetting(userID string, enabled bool, channelIDs []string, quietHours string) (*NotificationSettingModel, error) {
-	encoded, err := encodeChannelIDs(channelIDs)
+func (r *NotificationRepo) UpsertSetting(userID string, input NotificationSettingUpsert) (*NotificationSettingModel, error) {
+	encoded, err := encodeChannelIDs(input.ChannelIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -118,9 +127,9 @@ func (r *NotificationRepo) UpsertSetting(userID string, enabled bool, channelIDs
 			if err := tx.Model(&NotificationSettingModel{}).
 				Where("id = ?", existing.ID).
 				Updates(map[string]any{
-					"enabled":     enabled,
+					"enabled":     input.Enabled,
 					"channel_ids": encoded,
-					"quiet_hours": quietHours,
+					"quiet_hours": input.QuietHours,
 				}).Error; err != nil {
 				return err
 			}
@@ -128,9 +137,9 @@ func (r *NotificationRepo) UpsertSetting(userID string, enabled bool, channelIDs
 		}
 		saved = NotificationSettingModel{
 			UserID:     userID,
-			Enabled:    enabled,
+			Enabled:    input.Enabled,
 			ChannelIDs: encoded,
-			QuietHours: quietHours,
+			QuietHours: input.QuietHours,
 		}
 		if err := tx.Create(&saved).Error; err != nil {
 			return err
@@ -141,4 +150,100 @@ func (r *NotificationRepo) UpsertSetting(userID string, enabled bool, channelIDs
 		return nil, err
 	}
 	return &saved, nil
+}
+
+// HasDelivery reports whether a scheduled notification with this idempotency
+// key has already been delivered successfully.
+func (r *NotificationRepo) HasDelivery(dedupeKey string) (bool, error) {
+	var count int64
+	err := r.db.Model(&NotificationDeliveryModel{}).Where("dedupe_key = ?", dedupeKey).Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// RecordDelivery records a successful scheduled notification delivery.
+func (r *NotificationRepo) RecordDelivery(userID, kind, dedupeKey string, deliveredAt time.Time) error {
+	row := NotificationDeliveryModel{
+		UserID:      userID,
+		Kind:        kind,
+		DedupeKey:   dedupeKey,
+		DeliveredAt: deliveredAt,
+	}
+	return r.db.Where("dedupe_key = ?", dedupeKey).FirstOrCreate(&row).Error
+}
+
+// NotificationEventSettingUpsert is the repository-level payload for one
+// per-event notification preference.
+type NotificationEventSettingUpsert struct {
+	Event      string
+	Enabled    bool
+	ChannelIDs []string
+	QuietHours string
+	Options    string
+}
+
+// ListEventSettings returns all saved per-event settings for a user.
+func (r *NotificationRepo) ListEventSettings(userID string) ([]NotificationEventSettingModel, error) {
+	var rows []NotificationEventSettingModel
+	err := r.db.Where("user_id = ?", userID).Order("event ASC").Find(&rows).Error
+	return rows, err
+}
+
+// FindEventSetting returns one saved per-event setting.
+func (r *NotificationRepo) FindEventSetting(userID, event string) (*NotificationEventSettingModel, error) {
+	var row NotificationEventSettingModel
+	if err := r.db.Where("user_id = ? AND event = ?", userID, event).First(&row).Error; err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+// ReplaceEventSettings upserts all supplied event settings for a user in one
+// transaction.
+func (r *NotificationRepo) ReplaceEventSettings(userID string, inputs []NotificationEventSettingUpsert) ([]NotificationEventSettingModel, error) {
+	var saved []NotificationEventSettingModel
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		for _, input := range inputs {
+			encoded, err := encodeChannelIDs(input.ChannelIDs)
+			if err != nil {
+				return err
+			}
+			var existing NotificationEventSettingModel
+			findErr := tx.Where("user_id = ? AND event = ?", userID, input.Event).First(&existing).Error
+			if findErr != nil && !errors.Is(findErr, gorm.ErrRecordNotFound) {
+				return findErr
+			}
+			if findErr == nil {
+				if err := tx.Model(&NotificationEventSettingModel{}).
+					Where("id = ?", existing.ID).
+					Updates(map[string]any{
+						"enabled":     input.Enabled,
+						"channel_ids": encoded,
+						"quiet_hours": input.QuietHours,
+						"options":     input.Options,
+					}).Error; err != nil {
+					return err
+				}
+				continue
+			}
+			row := NotificationEventSettingModel{
+				UserID:     userID,
+				Event:      input.Event,
+				Enabled:    input.Enabled,
+				ChannelIDs: encoded,
+				QuietHours: input.QuietHours,
+				Options:    input.Options,
+			}
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+		}
+		return tx.Where("user_id = ?", userID).Order("event ASC").Find(&saved).Error
+	})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
 }

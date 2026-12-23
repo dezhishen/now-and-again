@@ -89,6 +89,7 @@ func (s *FamilyService) Join(ctx context.Context, req *types.JoinFamilyRequest) 
 			if err := s.repo.UpdateMember(existing); err != nil {
 				return nil, fmt.Errorf("re-apply join: %w", err)
 			}
+			s.notifyFamilyJoinRequested(ctx, f, userID)
 			return &types.FamilyMember{ID: existing.ID, FamilyID: existing.FamilyID, UserID: existing.UserID, Role: types.FamilyRole(existing.Role), Status: types.MemberStatusPending, JoinedAt: existing.JoinedAt}, nil
 		}
 	}
@@ -100,6 +101,7 @@ func (s *FamilyService) Join(ctx context.Context, req *types.JoinFamilyRequest) 
 	if err := s.repo.AddMember(m); err != nil {
 		return nil, fmt.Errorf("join family: %w", err)
 	}
+	s.notifyFamilyJoinRequested(ctx, f, userID)
 
 	return &types.FamilyMember{ID: m.ID, FamilyID: m.FamilyID, UserID: m.UserID, Role: types.FamilyRole(m.Role), Status: types.MemberStatus(m.Status), JoinedAt: m.JoinedAt}, nil
 }
@@ -201,6 +203,18 @@ func (s *FamilyService) ListMyFamilies(ctx context.Context) ([]types.Family, err
 		}
 	}
 	return result, nil
+}
+
+func (s *FamilyService) GetOverview(ctx context.Context) (*types.UserOverview, error) {
+	userID := requestctx.UserID(ctx)
+	if userID == "" {
+		return nil, apperr.Unauthorized("authentication required")
+	}
+	overview, err := s.repo.GetUserOverview(userID, timeutil.Now())
+	if err != nil {
+		return nil, fmt.Errorf("get user overview: %w", err)
+	}
+	return overview, nil
 }
 
 // ─── FamilyValidator (middleware) ─────────────────────────────────

@@ -242,6 +242,51 @@ test.describe('API Key 与管理面板', () => {
     })).status).toBe(401);
   });
 
+  test('API Key 列表支持分页与搜索', async ({ page }) => {
+    const owner = await api.registerAndLogin('apikey_paging');
+    for (let i = 1; i <= 12; i++) {
+      const res = await api.createApiKey(owner.token, {
+        name: `分页 Key ${String(i).padStart(2, '0')}`,
+        scopes: ['task:read'],
+      });
+      expect(res.status).toBe(201);
+    }
+    const targetName = `特殊搜索目标 ${Date.now()}`;
+    const targetRes = await api.createApiKey(owner.token, {
+      name: targetName,
+      scopes: ['task:read'],
+    });
+    expect(targetRes.status).toBe(201);
+
+    await browserLogin(page, owner.username, owner.password);
+    await page.goto('/api-keys');
+    await expect(page.getByRole('heading', { name: 'API Keys' })).toBeVisible({ timeout: 15000 });
+
+    const cards = page.getByTestId('apikey-card');
+    const search = page.getByTestId('apikey-search');
+    await expect(cards).toHaveCount(10);
+    await expect(page.getByTestId('apikey-page-next')).toBeEnabled();
+    expect(await page.getByTestId('apikey-list').evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+    expect(await page.locator('.page-scroll').evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+
+    await page.getByTestId('apikey-page-next').click();
+    await expect(cards).toHaveCount(3);
+    await expect(page.getByTestId('apikey-page-next')).toBeDisabled();
+
+    await search.fill(targetName);
+    await expect(cards).toHaveCount(1);
+    await expect(cards.first()).toContainText(targetName);
+    await expect(page.getByTestId('apikey-page-next')).toHaveCount(0);
+
+    await search.fill('definitely-no-such-api-key');
+    await expect(cards).toHaveCount(0);
+    await expect(page.getByText('未找到匹配的 API Key')).toBeVisible();
+
+    await search.fill('');
+    await expect(cards).toHaveCount(10);
+    await expect(page.getByTestId('apikey-page-1')).toHaveClass(/bg-primary/);
+  });
+
   test('管理员搜索独立用户并通过界面重置密码', async ({ page }) => {
     const target = await api.registerAndLogin('reset_target');
     const adminCheck = await api.loginAs('admin', '12345678');

@@ -108,6 +108,26 @@ func defaultMigrations() []Migration {
 			Name:    "personal_notification_channels_and_settings",
 			Up:      migrateV7PersonalNotifications,
 		},
+		{
+			Version: 8,
+			Name:    "notification_delivery_dedupe",
+			Up:      migrateV8NotificationDeliveries,
+		},
+		{
+			Version: 9,
+			Name:    "notification_trigger_settings",
+			Up:      migrateV9NotificationTriggerSettings,
+		},
+		{
+			Version: 10,
+			Name:    "notification_event_settings",
+			Up:      migrateV10NotificationEventSettings,
+		},
+		{
+			Version: 11,
+			Name:    "todo_view_preferences",
+			Up:      migrateV11TodoViewPreferences,
+		},
 	}
 }
 

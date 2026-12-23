@@ -197,8 +197,8 @@ func (s *NotificationService) TestChannel(ctx context.Context, channelID string,
 	return result, nil
 }
 
-// GetSetting returns the current user's notification setting; an absent row
-// yields a disabled default with empty quiet hours.
+// GetSetting returns the current user's global notification setting; an absent
+// row yields a disabled default.
 func (s *NotificationService) GetSetting(ctx context.Context) (*types.NotificationSetting, error) {
 	userID, err := currentUserID(ctx)
 	if err != nil {
@@ -219,7 +219,7 @@ func (s *NotificationService) GetSetting(ctx context.Context) (*types.Notificati
 	return types.NotificationSettingFromModel(row), nil
 }
 
-// PutSetting saves the current user's notification setting.
+// PutSetting saves the current user's global notification setting.
 func (s *NotificationService) PutSetting(ctx context.Context, input types.NotificationSettingInput) (*types.NotificationSetting, error) {
 	userID, err := currentUserID(ctx)
 	if err != nil {
@@ -237,11 +237,152 @@ func (s *NotificationService) PutSetting(ctx context.Context, input types.Notifi
 	if err != nil {
 		return nil, apperr.Validation(fmt.Sprintf("invalid quiet_hours: %v", err))
 	}
-	row, err := s.repo.UpsertSetting(userID, input.Enabled, channelIDs, string(encodedQuietHours))
+	row, err := s.repo.UpsertSetting(userID, repository.NotificationSettingUpsert{
+		Enabled:    input.Enabled,
+		ChannelIDs: channelIDs,
+		QuietHours: string(encodedQuietHours),
+	})
 	if err != nil {
 		return nil, err
 	}
 	return types.NotificationSettingFromModel(row), nil
+}
+
+// GetEventSettings returns all event definitions plus the current user's
+// independent event settings, filling defaults for unsaved events.
+func (s *NotificationService) GetEventSettings(ctx context.Context) (*types.NotificationEventCatalog, error) {
+	userID, err := currentUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	settings, err := s.resolveAllEventSettings(userID)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]types.NotificationEventSetting, 0, len(settings))
+	for _, event := range types.NotificationEventKeys() {
+		if setting, ok := settings[event]; ok {
+			result = append(result, *setting)
+		}
+	}
+	return &types.NotificationEventCatalog{
+		Definitions: types.NotificationEventDefinitions(),
+		Settings:    result,
+	}, nil
+}
+
+// PutEventSettings validates and saves independent per-event preferences.
+func (s *NotificationService) PutEventSettings(ctx context.Context, inputs []types.NotificationEventSettingInput) ([]types.NotificationEventSetting, error) {
+	userID, err := currentUserID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(inputs) == 0 {
+		return nil, apperr.Validation("event settings must not be empty")
+	}
+	seen := make(map[string]bool, len(inputs))
+	upserts := make([]repository.NotificationEventSettingUpsert, 0, len(inputs))
+	for _, input := range inputs {
+		event := strings.TrimSpace(input.Event)
+		if !types.IsNotificationEvent(event) {
+			return nil, apperr.Validation(fmt.Sprintf("unknown notification event: %s", event))
+		}
+		if seen[event] {
+			return nil, apperr.Validation(fmt.Sprintf("duplicate notification event: %s", event))
+		}
+		seen[event] = true
+		channelIDs, err := s.normalizeChannelIDs(userID, input.ChannelIDs)
+		if err != nil {
+			return nil, err
+		}
+		quietHoursJSON := ""
+		if input.QuietHours != nil {
+			quietHours, err := validateQuietHours(*input.QuietHours)
+			if err != nil {
+				return nil, err
+			}
+			encoded, err := json.Marshal(quietHours)
+			if err != nil {
+				return nil, apperr.Validation(fmt.Sprintf("invalid quiet_hours: %v", err))
+			}
+			quietHoursJSON = string(encoded)
+		}
+		options, err := types.NormalizeNotificationEventOptions(event, input.Options)
+		if err != nil {
+			return nil, apperr.Validation(err.Error())
+		}
+		encodedOptions, err := json.Marshal(options)
+		if err != nil {
+			return nil, apperr.Validation(fmt.Sprintf("invalid event options: %v", err))
+		}
+		upserts = append(upserts, repository.NotificationEventSettingUpsert{
+			Event:      event,
+			Enabled:    input.Enabled,
+			ChannelIDs: channelIDs,
+			QuietHours: quietHoursJSON,
+			Options:    string(encodedOptions),
+		})
+	}
+	if _, err := s.repo.ReplaceEventSettings(userID, upserts); err != nil {
+		return nil, err
+	}
+	settings, err := s.resolveAllEventSettings(userID)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]types.NotificationEventSetting, 0, len(inputs))
+	for _, input := range inputs {
+		if setting, ok := settings[input.Event]; ok {
+			result = append(result, *setting)
+		} else if setting, ok := settings[strings.TrimSpace(input.Event)]; ok {
+			result = append(result, *setting)
+		}
+	}
+	return result, nil
+}
+
+// ResolveEventSetting returns one user's event setting, or an enabled default
+// when the event has not been customized yet.
+func (s *NotificationService) ResolveEventSetting(userID, event string) (*types.NotificationEventSetting, error) {
+	if !types.IsNotificationEvent(event) {
+		return nil, nil
+	}
+	row, err := s.repo.FindEventSetting(userID, event)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return &types.NotificationEventSetting{
+				Event:      event,
+				Enabled:    true,
+				ChannelIDs: []string{},
+				Options:    types.DefaultNotificationEventOptions(event),
+			}, nil
+		}
+		return nil, err
+	}
+	return types.NotificationEventSettingFromModel(row), nil
+}
+
+func (s *NotificationService) resolveAllEventSettings(userID string) (map[string]*types.NotificationEventSetting, error) {
+	result := make(map[string]*types.NotificationEventSetting, len(types.NotificationEventKeys()))
+	for _, event := range types.NotificationEventKeys() {
+		result[event] = &types.NotificationEventSetting{
+			Event:      event,
+			Enabled:    true,
+			ChannelIDs: []string{},
+			Options:    types.DefaultNotificationEventOptions(event),
+		}
+	}
+	rows, err := s.repo.ListEventSettings(userID)
+	if err != nil {
+		return nil, err
+	}
+	for i := range rows {
+		setting := types.NotificationEventSettingFromModel(&rows[i])
+		if setting != nil && types.IsNotificationEvent(setting.Event) {
+			result[setting.Event] = setting
+		}
+	}
+	return result, nil
 }
 
 // ResolveSetting returns a user's persisted setting, or nil when absent.
@@ -263,13 +404,54 @@ func (s *NotificationService) Send(ctx context.Context, userID string, message n
 	if err != nil {
 		return nil, err
 	}
+	return s.sendWithSetting(ctx, userID, setting, nil, message)
+}
+
+// SendEvent delivers an event-triggered message only when the user's global
+// switch and the independent per-event switch are enabled. Per-event channels
+// and quiet-hours override take precedence when configured.
+func (s *NotificationService) SendEvent(ctx context.Context, userID, event string, message notification.Message) ([]types.NotificationSendResult, error) {
+	setting, err := s.ResolveSetting(userID)
+	if err != nil {
+		return nil, err
+	}
 	if setting == nil || !setting.Enabled {
 		return []types.NotificationSendResult{}, nil
 	}
-	if s.isQuietHours(setting.QuietHours, s.currentTime()) {
+	eventSetting, err := s.ResolveEventSetting(userID, event)
+	if err != nil {
+		return nil, err
+	}
+	if eventSetting == nil || !eventSetting.Enabled {
 		return []types.NotificationSendResult{}, nil
 	}
-	return s.deliver(ctx, userID, setting.ChannelIDs, message)
+	return s.sendWithSetting(ctx, userID, setting, eventSetting, message)
+}
+
+func (s *NotificationService) sendWithSetting(
+	ctx context.Context,
+	userID string,
+	setting *types.NotificationSetting,
+	eventSetting *types.NotificationEventSetting,
+	message notification.Message,
+) ([]types.NotificationSendResult, error) {
+	if setting == nil || !setting.Enabled {
+		return []types.NotificationSendResult{}, nil
+	}
+	quietHours := setting.QuietHours
+	channelIDs := setting.ChannelIDs
+	if eventSetting != nil {
+		if eventSetting.QuietHours != nil {
+			quietHours = *eventSetting.QuietHours
+		}
+		if len(eventSetting.ChannelIDs) > 0 {
+			channelIDs = eventSetting.ChannelIDs
+		}
+	}
+	if s.isQuietHours(quietHours, s.currentTime()) {
+		return []types.NotificationSendResult{}, nil
+	}
+	return s.deliver(ctx, userID, channelIDs, message)
 }
 
 func (s *NotificationService) deliver(ctx context.Context, userID string, channelIDs []string, message notification.Message) ([]types.NotificationSendResult, error) {

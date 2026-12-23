@@ -71,6 +71,8 @@ func TestRegisterRoutesWithDeps(t *testing.T) {
 		"POST /api/users/me/notification-channels/:channel_id/test": false,
 		"GET /api/users/me/notification-settings":                   false,
 		"PUT /api/users/me/notification-settings":                   false,
+		"GET /api/users/me/notification-event-settings":             false,
+		"PUT /api/users/me/notification-event-settings":             false,
 	}
 	for _, r := range routes {
 		key := r.Method + " " + r.Path

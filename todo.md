@@ -317,20 +317,23 @@
 
 ---
 
-# 通知模块设计（v3，个人级，当前实现）
+# 通知模块设计（v3，个人级事件独立设置，v10 当前实现）
 
 ## 范围与约束
 
-- 渠道与通知设置均为**个人（用户）级**；个人中心 `/profile` 提供渠道管理、启用/渠道选择与免打扰时段配置。
+- 渠道与通知设置均为**个人（用户）级**；个人中心 `/profile` 仅提供渠道管理与全局默认设置（总开关、默认渠道、默认免打扰）；事件独立配置 UI 下沉到对应业务模块并直接展示在页面顶部：首页（`todo_due_soon`/`todo_overdue`/`daily_digest`）、任务页（`chain_next_todo`）、家庭管理页（家庭加入/结果）、小组列表页（小组加入/结果）。
 - 移除任务级通知设置入口（任务表单）与家庭级通知配置入口（家庭设置页通知 Tab）；家庭设置仅保留家庭 Webhook。
-- 通知策略/受众/摘要窗口本轮暂缓（后续可基于个人设置扩展）。
+- v10 将事件配置从全局 `notification_settings` 拆到 `notification_event_settings`：每个事件独立开关、渠道覆盖、可选免打扰覆盖（继承/覆盖/可关闭）与自定义 `options`；全局设置仅作为总开关和默认渠道/免打扰回退。
 - 渠道仍为插件化能力：公共包 `backend/pkg/notification` 定义 `Channel` 与注册表；新增渠道只需实现插件并在 `pkg/notification/builtin/` 空白导入，核心服务不硬编码渠道类型。
 
 ## 数据模型（迁移 v7）
 
 - `notification_channels`：`user_id`、`name`、`channel`、`enabled`、`config`、`sort_order`；索引 `user_id`、`channel`。
-- `notification_settings`：`user_id`（唯一）、`enabled`、`channel_ids`（JSON 字符串数组）、`quiet_hours`（JSON `{enabled,start,end,timezone}`）。
-- v7 迁移删除旧表 `notification_channels`、`notification_settings`、`notification_policies` 并重建个人级表；旧家庭级通知数据会清空。
+- `notification_settings`（v10 精简）：`user_id`（唯一）、`enabled`（总开关）、`channel_ids`（默认渠道 JSON）、`quiet_hours`（默认免打扰 JSON `{enabled,start,end,timezone}`）。
+- `notification_event_settings`（迁移 v10）：`user_id`、`event`（唯一组合）、`enabled`（事件开关）、`channel_ids`（非空覆盖默认渠道，空回退全局）、`quiet_hours`（空继承全局；非空可独立启用/关闭）、`options`（事件参数 JSON）。
+- 事件 `options`：`todo_due_soon.lead_minutes`（默认 1440，1..10080）；`todo_overdue.repeat_interval_minutes`（默认 0，0..10080）+ `max_repeats`（默认 3，0..100）；`daily_digest.send_times`（默认 `09:00`，多时间规范化去重排序）、`include_overdue`（默认 true）、`include_undated`（默认 true）、`max_items`（默认 10，1..100）。其余 5 个业务事件暂无专属参数但仍独立开关/渠道/免打扰。
+- `notification_deliveries`（迁移 v8）：`user_id`、`kind`、`dedupe_key`（唯一）、`delivered_at`，用于定时通知幂等去重。
+- v7 迁移删除旧表并重建个人级表；v10 将 v9 全局 `events`/`reminder_lead_minutes`/`digest_time` 迁入事件表并删除旧列。
 - `quiet_hours`：`enabled=true` 时 `start`/`end` 必填且必须不同；`timezone` 为空回退 UTC；窗口按本地时间半开区间 `[start,end)`，支持跨午夜（如 `22:00-08:00`）。
 
 ## API（均需登录，无家庭上下文）
@@ -339,19 +342,24 @@
 - `GET /api/users/me/notification-channels` / `POST /api/users/me/notification-channels`：列出/创建当前用户渠道实例。
 - `PUT /api/users/me/notification-channels/:channel_id` / `DELETE /api/users/me/notification-channels/:channel_id`：更新/删除当前用户渠道实例。
 - `POST /api/users/me/notification-channels/:channel_id/test`：发送测试通知。
-- `GET /api/users/me/notification-settings` / `PUT /api/users/me/notification-settings`：读取/保存当前用户通知设置（无记录返回 disabled 默认值）。
+- `GET /api/users/me/notification-settings` / `PUT /api/users/me/notification-settings`：读取/保存全局回退设置（总开关/默认渠道/默认免打扰；无记录返回 disabled 默认值）。
+- `GET /api/users/me/notification-event-settings`：读取事件定义（Schema/默认值）与当前用户各事件设置（未保存事件返回默认值）。
+- `PUT /api/users/me/notification-event-settings`：整体保存事件独立设置列表；校验事件已知且不重复、渠道归属、免打扰与 options，缺省 options 补默认值。
 
 ## 服务行为
 
 - 渠道 CRUD 按当前用户隔离，跨用户资源返回 NotFound；插件不存在/配置不合法返回校验错误；空名称默认使用插件显示名。
 - 设置保存校验渠道 ID 归属当前用户并去重；`GetSetting` 无记录返回默认值；`PutSetting` 为按用户 upsert。
 - `ResolveSetting(userID)` 返回当前用户设置；`Send(ctx, userID, message)` 在设置启用时逐个启用渠道发送，收集结果，单渠道失败不阻断其他渠道；处于免打扰时段静默跳过。
+- 业务事件（best-effort，不阻断主业务）：家庭加入申请通知 owner/admin；家庭审批结果通知申请人；小组加入申请通知小组创建者；小组审批结果通知申请人；任务链步骤推进生成下一步待办时通知负责人。
+- `ResolveEventSetting(userID, event)` 返回事件独立设置；未保存事件默认开启并以全局渠道/默认参数构造。`SendEvent` 同时校验全局与事件开关，事件渠道非空时覆盖全局，事件免打扰非空时覆盖全局。
+- 定时任务每 5 分钟扫描待办：按 `todo_due_soon` 的 `lead_minutes` 提前量临期提醒；按 `todo_overdue` 的 `repeat_interval_minutes`/`max_repeats` 逾期提醒与重复（去重 key 追加 `:repeat:<index>`）；到达 `daily_digest` 的 `send_times` 时间点后按 `include_overdue`/`include_undated`/`max_items` 生成摘要；成功投递后写入 `notification_deliveries` 去重，失败/免打扰不记录以便重试。
 - `TestChannel` 直接按渠道配置调用对应插件发送测试消息。
 - 邮箱插件配置校验规则：host 非空；port 1..65535；from 为合法邮箱；to 逗号/分号/空白分隔且至少一个合法邮箱；username/password 需成对提供或都为空。
 
 ## 前端
 
-- [x] 个人中心集成 `NotificationChannelManager`（按插件 Schema 动态渲染配置表单、测试发送）与 `NotificationSettingEditor`（启用开关、渠道勾选、免打扰开关/开始/结束/时区）。
+- [x] 个人中心集成 `NotificationChannelManager`（按插件 Schema 动态渲染配置表单、测试发送）与 `NotificationSettingEditor`（仅全局总开关/默认渠道/默认免打扰）；新增复用组件 `NotificationEventSettings` 并直接嵌入页面顶部（todo、chain、family、group），按事件目录动态渲染开关、渠道覆盖、可选免打扰覆盖与自定义参数，各模块仅保存本模块事件。
 - [x] 移除任务表单通知设置与家庭设置页通知配置入口。
 - [x] 类型、中英文 i18n、前端单测同步更新。
 
@@ -362,3 +370,6 @@
 - [x] 新增 v7 迁移重建个人级表并删除策略表；更新迁移测试期望至 v7。
 - [x] 重写仓储/服务/Handler/契约测试，覆盖用户隔离、配置校验、渠道去重、免打扰边界与 UTC 回退、发送失败隔离。
 - [x] 更新数据库/架构/特性/路线图文档并运行后端全量测试。
+- [x] 接入第一批事件通知（家庭/小组审批、Chain 下一步）与定时提醒/每日摘要，新增 v8 去重表与测试。
+- [x] 新增 v9 触发配置：事件开关、临期提前分钟数、摘要时间；个人中心 UI、单测、E2E 与文档同步。
+- [x] 新增 v10 事件独立设置：事件表/迁移、事件目录 Schema 与校验、独立渠道/免打扰覆盖、临期/逾期重复/摘要多时间过滤参数；更新 UI、单测、E2E 与文档。

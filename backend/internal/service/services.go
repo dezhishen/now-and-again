@@ -40,10 +40,15 @@ type FamilyService struct {
 	repo          *repository.FamilyRepo
 	floorPlanRepo *repository.FloorPlanRepo
 	userRepo      *repository.UserRepo
+	notifier      notificationSender
 }
 
-func NewFamilyService(repo *repository.FamilyRepo, floorPlanRepo *repository.FloorPlanRepo, userRepo *repository.UserRepo) *FamilyService {
-	return &FamilyService{repo: repo, floorPlanRepo: floorPlanRepo, userRepo: userRepo}
+func NewFamilyService(repo *repository.FamilyRepo, floorPlanRepo *repository.FloorPlanRepo, userRepo *repository.UserRepo, notifiers ...notificationSender) *FamilyService {
+	svc := &FamilyService{repo: repo, floorPlanRepo: floorPlanRepo, userRepo: userRepo}
+	if len(notifiers) > 0 {
+		svc.notifier = notifiers[0]
+	}
+	return svc
 }
 
 // ─── API Key ──────────────────────────────────────────────────────

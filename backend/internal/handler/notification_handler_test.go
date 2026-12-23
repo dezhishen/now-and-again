@@ -25,6 +25,7 @@ type stubNotificationContract struct {
 	lastInput     any
 	lastTestInput types.NotificationChannelTestRequest
 	lastSetting   types.NotificationSettingInput
+	lastEvents    []types.NotificationEventSettingInput
 }
 
 func (s *stubNotificationContract) ListChannelPlugins(context.Context) []types.NotificationChannelPlugin {
@@ -80,6 +81,25 @@ func (s *stubNotificationContract) PutSetting(_ context.Context, input types.Not
 	return &types.NotificationSetting{ID: "setting-1", Enabled: input.Enabled, ChannelIDs: input.ChannelIDs, QuietHours: input.QuietHours}, nil
 }
 
+func (s *stubNotificationContract) GetEventSettings(context.Context) (*types.NotificationEventCatalog, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &types.NotificationEventCatalog{
+		Definitions: types.NotificationEventDefinitions(),
+		Settings: []types.NotificationEventSetting{
+			{Event: types.NotificationEventTodoDueSoon, Enabled: true, ChannelIDs: []string{"c1"}, Options: map[string]any{"lead_minutes": 60}},
+		},
+	}, nil
+}
+func (s *stubNotificationContract) PutEventSettings(_ context.Context, inputs []types.NotificationEventSettingInput) ([]types.NotificationEventSetting, error) {
+	s.lastEvents = inputs
+	if s.err != nil {
+		return nil, s.err
+	}
+	return []types.NotificationEventSetting{{Event: inputs[0].Event, Enabled: inputs[0].Enabled, ChannelIDs: inputs[0].ChannelIDs, Options: inputs[0].Options}}, nil
+}
+
 func newNotificationTestRouter(stub *stubNotificationContract) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	h := &NotificationHandlers{Svc: stub}
@@ -92,6 +112,8 @@ func newNotificationTestRouter(stub *stubNotificationContract) *gin.Engine {
 	router.POST("/api/users/me/notification-channels/:channel_id/test", h.TestChannel)
 	router.GET("/api/users/me/notification-settings", h.GetSetting)
 	router.PUT("/api/users/me/notification-settings", h.PutSetting)
+	router.GET("/api/users/me/notification-event-settings", h.GetEventSettings)
+	router.PUT("/api/users/me/notification-event-settings", h.PutEventSettings)
 	return router
 }
 
@@ -209,5 +231,32 @@ func TestNotificationHandlers_SettingRoutes(t *testing.T) {
 	rec = doNotificationRequest(router, http.MethodPut, "/api/users/me/notification-settings", `{"enabled":true}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("PUT invalid setting status = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestNotificationHandlers_EventSettingRoutes(t *testing.T) {
+	stub := &stubNotificationContract{}
+	router := newNotificationTestRouter(stub)
+
+	rec := doNotificationRequest(router, http.MethodGet, "/api/users/me/notification-event-settings", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET event settings status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	rec = doNotificationRequest(router, http.MethodPut, "/api/users/me/notification-event-settings",
+		`[{"event":"todo_due_soon","enabled":true,"channel_ids":["c1"],"quiet_hours":{"enabled":true,"start":"23:00","end":"07:00","timezone":"UTC"},"options":{"lead_minutes":30}}]`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT event settings status = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if len(stub.lastEvents) != 1 || stub.lastEvents[0].Event != types.NotificationEventTodoDueSoon ||
+		len(stub.lastEvents[0].ChannelIDs) != 1 || stub.lastEvents[0].QuietHours == nil ||
+		stub.lastEvents[0].QuietHours.Start != "23:00" {
+		t.Fatalf("event setting input = %+v", stub.lastEvents)
+	}
+
+	stub.err = apperr.Validation("unknown notification event")
+	rec = doNotificationRequest(router, http.MethodPut, "/api/users/me/notification-event-settings",
+		`[{"event":"unknown","enabled":true}]`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("PUT invalid event settings status = %d body=%s", rec.Code, rec.Body.String())
 	}
 }

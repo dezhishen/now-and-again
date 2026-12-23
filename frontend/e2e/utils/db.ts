@@ -133,6 +133,11 @@ export const db = {
     return sql('SELECT * FROM notification_settings');
   },
 
+  /** Get all personal notification event setting rows */
+  getNotificationEventSettings(): Record<string, any>[] {
+    return sql('SELECT * FROM notification_event_settings');
+  },
+
   /**
    * Verify a task's owner_kind field.
    * Logs result and returns true if matches, false otherwise.

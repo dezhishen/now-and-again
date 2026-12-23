@@ -38,6 +38,7 @@ type _taskStorage struct {
 	taskManager *taskkind.TaskManager
 	hooks       *hook.Manager
 	webhooks    *webhookResolver
+	notifier    notificationSender
 }
 
 // taskOrchestrator bundles the shared dependencies for TaskService and TodoService.
@@ -51,9 +52,10 @@ type taskOrchestrator struct {
 	clock       Clock
 	hooks       *hook.Manager
 	webhooks    *webhookResolver
+	notifier    notificationSender
 }
 
-func newTaskOrchestrator(repo repository.TaskRepository, familyRepo familyStore) *taskOrchestrator {
+func newTaskOrchestrator(repo repository.TaskRepository, familyRepo familyStore, notifiers ...notificationSender) *taskOrchestrator {
 	hooks := hook.GetManager()
 	var webhooks *webhookResolver
 	if db := repo.DB(); db != nil {
@@ -69,7 +71,10 @@ func newTaskOrchestrator(repo repository.TaskRepository, familyRepo familyStore)
 		hooks:       hooks,
 		webhooks:    webhooks,
 	}
-	o.taskStorage = &_taskStorage{repo: repo, uow: repo, taskManager: o.taskManager, hooks: hooks, webhooks: webhooks}
+	if len(notifiers) > 0 {
+		o.notifier = notifiers[0]
+	}
+	o.taskStorage = &_taskStorage{repo: repo, uow: repo, taskManager: o.taskManager, hooks: hooks, webhooks: webhooks, notifier: o.notifier}
 	return o
 }
 
@@ -197,6 +202,22 @@ func (s *_taskStorage) CreateTodo(taskID string, displaySummary string) (*reposi
 			Task:       taskDTO,
 			Todo:       todoDTO,
 		})
+		// Only delegated workflow steps (e.g. chain next steps) get this
+		// notification; plugin-internal branch todos have OwnerKind == Kind.
+		isDelegatedStep := task.OwnerKind != "" && task.OwnerKind != task.Kind
+		if s.notifier != nil && todo.AssignedTo.Valid && isDelegatedStep {
+			summary := todo.DisplaySummary.String
+			if summary == "" {
+				summary = task.Name
+			}
+			timezone := task.Timezone
+			if timezone == "" {
+				timezone = "UTC"
+			}
+			due := timeutil.FormatInLocation(todo.DueDate, timezone, "2006-01-02 15:04 MST")
+			content := fmt.Sprintf("任务「%s」已生成下一步待办「%s」，截止时间：%s。", task.Name, summary, due)
+			sendBestEffortNotification(context.Background(), s.notifier, types.NotificationEventChainNextTodo, todo.AssignedTo.String, "下一步待办已生成", content)
+		}
 	}
 	return todo, nil
 }
@@ -215,8 +236,8 @@ func (s *_taskStorage) LookupHandler(kind string) taskkind.Handler {
 	return s.taskManager.Get(kind)
 }
 
-func NewTaskService(repo repository.TaskRepository, familyRepo familyStore) *TaskService {
-	svc := &TaskService{taskOrchestrator: newTaskOrchestrator(repo, familyRepo)}
+func NewTaskService(repo repository.TaskRepository, familyRepo familyStore, notifiers ...notificationSender) *TaskService {
+	svc := &TaskService{taskOrchestrator: newTaskOrchestrator(repo, familyRepo, notifiers...)}
 	svc._init()
 	return svc
 }

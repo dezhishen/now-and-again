@@ -12,6 +12,7 @@ import LoadingSpinner from '@/components/LoadingSpinner.vue'
 import ImageWithFallback from '@/components/ImageWithFallback.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import PageContainer from '@/components/PageContainer.vue'
+import NotificationEventSettings from '@/components/NotificationEventSettings.vue'
 import type { Family } from '@/types'
 
 const { t } = useI18n()
@@ -116,6 +117,14 @@ async function restoreFamily(family: Family) {
 
       <LoadingSpinner :text="t('app.loading')" v-if="loading" />
       <div v-if="!loading">
+        <NotificationEventSettings
+          class="mb-4"
+          module-id="family"
+          :events="['family_join_request', 'family_join_result']"
+          title-key="settingsPage.familyNotificationTitle"
+          hint-key="settingsPage.familyNotificationHint"
+        />
+
         <div v-if="showCreate" class="card mb-4 flex flex-col sm:flex-row gap-2">
           <input v-model="familyName" data-testid="family-name-input" class="input flex-1" :placeholder="t('home.familyName')" @keyup.enter="createFamily" />
           <button class="btn-primary" data-testid="family-create-submit" @click="createFamily">{{ t('home.create') }}</button>
@@ -202,6 +211,7 @@ async function restoreFamily(family: Family) {
             </div>
           </div>
         </div>
+
       </div>
   </PageContainer>
 </template>
